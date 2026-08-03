@@ -1,0 +1,368 @@
+import AppKit
+import SwiftUI
+
+/// Which screen the panel is showing.
+enum PanelRoute: Equatable {
+    case list
+    /// The selection is held by identifier: when the background scan finishes the rows are
+    /// replaced, and a copied `SessionSummary` would go stale.
+    case detail(sessionId: String)
+    case settings
+}
+
+/// The root of the menu bar panel. List, detail and settings swap places inside it.
+struct MenuBarView: View {
+    @Environment(SessionStore.self) private var store
+
+    @State private var route: PanelRoute = .list
+
+    private let panelWidth: CGFloat = 420
+    private let panelHeight: CGFloat = 560
+
+    var body: some View {
+        VStack(spacing: 0) {
+            switch route {
+            case .settings:
+                SettingsView { route = .list }
+            case .detail(let sessionId):
+                if let session = store.allSessions.first(where: { $0.id == sessionId }) {
+                    SessionDetailView(
+                        session: session,
+                        onBack: { route = .list },
+                        onOpenSettings: { route = .settings }
+                    )
+                } else {
+                    // The session disappeared after a scan (the file may have been deleted).
+                    Color.clear.onAppear { route = .list }
+                }
+            case .list:
+                FilterBar()
+                Divider()
+                listContent
+            }
+            Divider()
+            FooterBar(onOpenSettings: { route = .settings })
+        }
+        .frame(width: panelWidth, height: panelHeight)
+        .task { store.loadIfNeeded() }
+    }
+
+    @ViewBuilder
+    private var listContent: some View {
+        switch store.state {
+        case .idle, .loading:
+            EmptyStateView(symbol: "hourglass", title: "Scanning sessions…", message: nil)
+        case .claudeDirectoryMissing:
+            EmptyStateView(
+                symbol: "questionmark.folder",
+                title: "~/.claude not found",
+                message: "Claude Code doesn't seem to have run on this machine. Start a session, then hit Refresh."
+            )
+        case .failed(let message):
+            EmptyStateView(symbol: "exclamationmark.triangle", title: "Read error", message: message)
+        case .loaded:
+            SessionList { route = .detail(sessionId: $0.id) }
+        }
+    }
+}
+
+// MARK: - List
+
+private struct SessionList: View {
+    @Environment(SessionStore.self) private var store
+    let onOpenDetail: (SessionSummary) -> Void
+
+    var body: some View {
+        let groups = store.groupedSessions
+
+        if groups.isEmpty {
+            EmptyStateView(
+                symbol: emptyStateSymbol,
+                title: emptyStateTitle,
+                message: emptyStateMessage
+            )
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1, pinnedViews: [.sectionHeaders]) {
+                    ForEach(groups) { group in
+                        Section {
+                            ForEach(group.sessions) { session in
+                                SessionListItem(
+                                    session: session,
+                                    timeLabel: timeLabel,
+                                    onRowClick: { store.rowClicked(session.id, clickCount: $0) },
+                                    onCopyResumeCommand: { store.copyResumeCommand(for: session.id) },
+                                    // Picked from the menu, where the label spells out that a
+                                    // live session gets a second window — so it goes through.
+                                    onOpenInTerminal: { store.openInTerminal(for: session.id, force: true) },
+                                    onOpenDetail: { onOpenDetail(session) },
+                                    onToggleFavorite: { store.toggleFavorite(session.id) },
+                                    onBeginRename: { store.beginRename(session.id) },
+                                    onResetName: { store.resetName(for: session.id) },
+                                    notice: store.notice(for: session.id),
+                                    isRenaming: store.isRenaming(session.id)
+                                )
+                            }
+                        } header: {
+                            GroupHeader(title: group.title, count: group.sessions.count)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                .padding(.horizontal, 4)
+            }
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    /// Built once so it isn't recreated for every row.
+    private var timeLabel: SessionTimeLabel { SessionTimeLabel() }
+
+    private var favoritesOnlyAndEmpty: Bool {
+        store.showFavoritesOnly && store.favoriteSessions.isEmpty
+    }
+
+    private var emptyStateSymbol: String {
+        if favoritesOnlyAndEmpty { return "star" }
+        return store.hasActiveFilter ? "line.3.horizontal.decrease.circle" : "tray"
+    }
+
+    private var emptyStateTitle: String {
+        if favoritesOnlyAndEmpty { return "No favorites yet" }
+        return store.hasActiveFilter ? "No matching sessions" : "No sessions yet"
+    }
+
+    private var emptyStateMessage: String? {
+        if favoritesOnlyAndEmpty {
+            return "Hover a session and click the star to add it to your favorites."
+        }
+        return store.hasActiveFilter ? "Clear the filters and try again." : nil
+    }
+}
+
+private struct GroupHeader: View {
+    let title: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+            Text("\(count)")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 3)
+        .background(.regularMaterial)
+    }
+}
+
+// MARK: - Top bar
+
+private struct FilterBar: View {
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                TextField("Search sessions", text: Binding(
+                    get: { store.searchText },
+                    set: { store.setSearchText($0) }
+                ))
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                if !store.searchText.isEmpty {
+                    Button {
+                        store.setSearchText("")
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+
+            FavoritesFilterToggle()
+            ProjectFilterMenu()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+}
+
+/// The switch for showing favorites only.
+private struct FavoritesFilterToggle: View {
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        Button {
+            store.showFavoritesOnly.toggle()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: store.showFavoritesOnly ? "star.fill" : "star")
+                    .font(.system(size: 10))
+                if !store.favoriteSessions.isEmpty {
+                    Text("\(store.favoriteSessions.count)")
+                        .font(.system(size: 10))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(store.showFavoritesOnly ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(store.showFavoritesOnly ? Color.yellow.opacity(0.15) : .clear)
+            )
+        }
+        .buttonStyle(.plain)
+        .help(store.showFavoritesOnly ? "Show all sessions" : "Show favorites only")
+    }
+}
+
+private struct ProjectFilterMenu: View {
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        Menu {
+            Button {
+                store.projectFilter = nil
+            } label: {
+                Label("All projects", systemImage: store.projectFilter == nil ? "checkmark" : "")
+            }
+            if !store.projectOptions.isEmpty {
+                Divider()
+            }
+            ForEach(store.projectOptions) { option in
+                Button {
+                    store.projectFilter = option.label
+                } label: {
+                    Label(
+                        "\(option.label)  (\(option.count))",
+                        systemImage: store.projectFilter == option.label ? "checkmark" : ""
+                    )
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "folder")
+                    .font(.system(size: 10))
+                Text(store.projectFilter ?? "Project")
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .frame(maxWidth: 150)
+    }
+}
+
+// MARK: - Bottom bar
+
+private struct FooterBar: View {
+    @Environment(SessionStore.self) private var store
+    let onOpenSettings: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(statusText)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Button {
+                store.reload()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11))
+            }
+            .buttonStyle(.plain)
+            .help("Refresh")
+
+            Button(action: onOpenSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 11))
+            }
+            .buttonStyle(.plain)
+            .help("Settings")
+
+            Button {
+                NSApplication.shared.terminate(nil)
+            } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 11))
+            }
+            .buttonStyle(.plain)
+            .help("Quit Chatbrain")
+            .keyboardShortcut("q")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+    }
+
+    private var statusText: String {
+        guard store.state == .loaded else { return "" }
+        let total = store.allSessions.count
+        let shown = store.filteredSessions.count
+        var text = shown == total
+            ? "\(total) \(total == 1 ? "session" : "sessions")"
+            : "\(shown) / \(total) sessions"
+
+        let liveCount = store.liveSessions.count
+        if liveCount > 0 {
+            text += " · \(liveCount) live"
+        }
+        if store.isRefreshing {
+            text += " · refreshing…"
+        } else if store.stats.buildDuration > 0 {
+            text += String(format: " · %.0f ms", store.stats.buildDuration * 1000)
+            if store.stats.reusedFromCacheCount > 0 {
+                text += " (\(store.stats.reusedFromCacheCount) cached)"
+            }
+        }
+        return text
+    }
+}
+
+// MARK: - Empty states
+
+private struct EmptyStateView: View {
+    let symbol: String
+    let title: String
+    let message: String?
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 26))
+                .foregroundStyle(.tertiary)
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.secondary)
+            if let message {
+                Text(message)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 280)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
