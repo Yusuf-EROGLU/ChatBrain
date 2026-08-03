@@ -44,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WatchTest.run()
         case .terminalTest:
             TerminalTest.run()
+        case .live:
+            LiveReport.run()
         case nil:
             break
         }

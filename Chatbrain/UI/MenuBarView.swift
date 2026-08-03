@@ -205,19 +205,28 @@ private struct SessionList: View {
         store.showFavoritesOnly && store.favoriteSessions.isEmpty
     }
 
+    private var liveOnlyAndEmpty: Bool {
+        store.showLiveOnly && store.liveSessions.isEmpty
+    }
+
     private var emptyStateSymbol: String {
         if favoritesOnlyAndEmpty { return "star" }
+        if liveOnlyAndEmpty { return "moon.zzz" }
         return store.hasActiveFilter ? "line.3.horizontal.decrease.circle" : "tray"
     }
 
     private var emptyStateTitle: String {
         if favoritesOnlyAndEmpty { return "No favorites yet" }
+        if liveOnlyAndEmpty { return "Nothing running" }
         return store.hasActiveFilter ? "No matching sessions" : "No sessions yet"
     }
 
     private var emptyStateMessage: String? {
         if favoritesOnlyAndEmpty {
             return "Hover a session and click the star to add it to your favorites."
+        }
+        if liveOnlyAndEmpty {
+            return "No Claude Code session is open right now."
         }
         return store.hasActiveFilter ? "Clear the filters and try again." : nil
     }
@@ -278,11 +287,49 @@ private struct FilterBar: View {
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
 
+            LiveFilterToggle()
             FavoritesFilterToggle()
             ProjectFilterMenu()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+    }
+}
+
+/// The switch for showing only the sessions running right now.
+///
+/// Hidden when nothing is running: a control that can only ever empty the list is worse than no
+/// control, and unlike favorites there is no way for the user to create one on demand.
+private struct LiveFilterToggle: View {
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        let count = store.liveSessions.count
+        if count > 0 || store.showLiveOnly {
+            Button {
+                store.showLiveOnly.toggle()
+            } label: {
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(store.showLiveOnly ? Color.green : Color.green.opacity(0.7))
+                        .frame(width: 6, height: 6)
+                    Text("\(count)")
+                        .font(.system(size: 10))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(store.showLiveOnly ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(store.showLiveOnly ? Color.green.opacity(0.15) : .clear)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(store.showLiveOnly
+                  ? "Show all sessions"
+                  : (count == 1 ? "Show the running session only" : "Show the \(count) running sessions only"))
+        }
     }
 }
 

@@ -16,6 +16,7 @@ import Foundation
 /// - `--hardening`: verifies resilience against corrupt, truncated and missing files.
 /// - `--watchtest`: measures the write → list-updated latency.
 /// - `--termtest`: verifies the double click → terminal path (one terminal window will open).
+/// - `--live`: prints every session record and why it does or does not get a green dot.
 enum CommandLineMode: String {
     case selfTest = "--selftest"
     case dump = "--dump"
@@ -28,6 +29,7 @@ enum CommandLineMode: String {
     case hardening = "--hardening"
     case watchTest = "--watchtest"
     case terminalTest = "--termtest"
+    case live = "--live"
 
     /// Resolves the diagnostic mode from the arguments. During test runs (`xcodebuild test`)
     /// XCTest passes its own arguments, so nothing matches here and it returns nil.

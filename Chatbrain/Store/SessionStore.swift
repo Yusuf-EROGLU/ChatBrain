@@ -88,6 +88,8 @@ final class SessionStore {
     var projectFilter: String?
     /// Show favorites only.
     var showFavoritesOnly = false
+    /// Show only the sessions running right now.
+    var showLiveOnly = false
 
     /// The scan in flight. Prevents a second concurrent scan and lets tests await it.
     private var loadTask: Task<Void, Never>?
@@ -307,6 +309,9 @@ final class SessionStore {
         if showFavoritesOnly {
             result = result.filter(\.isFavorite)
         }
+        if showLiveOnly {
+            result = result.filter(\.isLive)
+        }
         if let projectFilter {
             result = result.filter { $0.projectLabel == projectFilter }
         }
@@ -334,13 +339,14 @@ final class SessionStore {
     }
 
     var hasActiveFilter: Bool {
-        projectFilter != nil || searchMatchIds != nil || showFavoritesOnly
+        projectFilter != nil || searchMatchIds != nil || showFavoritesOnly || showLiveOnly
     }
 
     func clearFilters() {
         setSearchText("")
         projectFilter = nil
         showFavoritesOnly = false
+        showLiveOnly = false
     }
 
     var favoriteSessions: [SessionSummary] {

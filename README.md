@@ -9,7 +9,7 @@ you explicitly ask for an AI summary.
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
-│ 🔍 Search sessions                          [★ 3] [Project ▾]  │
+│ 🔍 Search sessions                     [● 2] [★ 3] [Project ▾]  │
 ├────────────────────────────────────────────────────────────────┤
 │  TODAY  3                                                      │
 │  ●★  Fix the flaky checkout test                        14:12   │
@@ -56,7 +56,8 @@ ones with a full transcript and the ones only the prompt history remembers.
   of a session, not just the first and last.
 - **Accent- and Turkish-aware search**: `guncelle` finds `güncelle`, `arastir` finds `araştır`.
   `ı`/`İ` are folded correctly, which `remove_diacritics` cannot do.
-- **Live sessions** appear at the top with a pulsing dot while Claude Code is mid-turn.
+- **Live sessions** appear with a pulsing dot while Claude Code is mid-turn, and a filter button
+  narrows the list to just those.
 - **One click copies the resume command**, a double click **opens the session in a terminal**.
 - **Start a new session** in the selected project's folder, straight from the list.
 - **Favorites** — star the sessions you keep coming back to and filter to just those.
@@ -95,7 +96,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**360 tests**, no network access, no writes outside temporary directories.
+**377 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -142,8 +143,11 @@ terminal, opening the project folder and revealing the transcript in Finder.
 ### Search and filters
 
 Type in the search field to match titles, project names, branches and **every prompt** in every
-session. The ★ button restricts the list to favorites, and the project menu to one project; all
-three compose.
+session. The ● button restricts the list to the sessions running right now, the ★ button to
+favorites, and the project menu to one project; all four compose.
+
+The ● button is hidden when nothing is running — a control that can only ever empty the list is
+worse than no control, and unlike favorites there is no way to create a running session on demand.
 
 ### Starting a new session
 
@@ -323,6 +327,33 @@ fires and the list never updates. Instead the first change is reflected immediat
 refreshes happen at most once every 1.5 seconds. Folders that churn but do not matter
 (`telemetry/`, `shell-snapshots/`, `paste-cache/`) are filtered out.
 
+### Which sessions count as running
+
+`~/.claude/sessions/<pid>.json` is written by each interactive Claude Code process, and the green
+dot follows it. The record cannot be trusted on its own:
+
+- **The process may be gone** — a crash leaves the file behind. `kill(pid, 0)` catches that.
+- **The pid may have been recycled.** macOS reuses process numbers, so `kill(pid, 0)` succeeding
+  only means *something* holds that number. A stale record whose number was picked up by any other
+  process would light up a green dot on a session that ended weeks ago.
+
+Claude Code records `procStart`, its own process's start time, which makes the record verifiable: a
+recycled pid belongs to a process that started at a different moment. It is a string in
+`ps -o lstart` format (`"Mon Aug  3 11:47:14 2026"`), and measured on this machine it is **UTC**
+while `ps` prints local time — nothing documents that, so both readings are accepted and a recycled
+pid matches neither.
+
+A record that cannot be verified — no `procStart`, or a start time that cannot be read — is
+**kept**. An older Claude Code may not write the field at all, and losing every green dot on such a
+machine would be a worse bug than the one this guards against.
+
+Two things that are *not* causes of an extra dot, having been checked: subagents do not get their
+own session record (their transcripts live in `<sessionId>/subagents/` and the parser skips them),
+and two records naming one session collapse to a single row. One thing that *is* expected: a session
+you have just opened and not typed in yet appears as a running row with no prompts.
+
+`--live` prints every record, what the pid actually is, and the verdict for each.
+
 ### Opening a terminal
 
 There is no "run this command in Terminal" API, so `Services/TerminalLauncher.swift` writes the
@@ -468,6 +499,7 @@ $APP --summarize <prefix>  # a real API call with the stored key
 $APP --hardening           # survival against corrupt, truncated and missing files
 $APP --watchtest           # write → list-updated latency
 $APP --termtest            # the double click → terminal path (opens one terminal window)
+$APP --live                # every session record, and why it does or does not get a green dot
 ```
 
 `--dump`, `--rows` and `--detail` go through the very same types the UI uses
