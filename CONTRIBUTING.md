@@ -75,6 +75,13 @@ interval expires, which would delay the copy by ~500 ms. Measured that a
 stays instant and the terminal is added on the second click.
 ```
 
+## Diagnostic output contains your sessions
+
+`--dump`, `--rows`, `--detail`, `--live` and `--cachetest` print real titles, prompts, project paths
+and session identifiers from the machine they run on. That is the point of them, but it means their
+output is **not** safe to paste into an issue or a pull request unedited. Redact before sharing, the
+same as for a transcript line.
+
 ## Reporting a parser bug
 
 Claude Code's format changes, and the most useful bug report is a line it could not handle. Please

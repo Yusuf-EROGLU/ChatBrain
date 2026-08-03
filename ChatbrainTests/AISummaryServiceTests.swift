@@ -174,7 +174,7 @@ final class AISummaryServiceTests: XCTestCase {
     // MARK: - Errors
 
     func testUnauthorizedIsNotRetryable() async throws {
-        try settings.saveAPIKey("sk-ant-GECERSIZ")
+        try settings.saveAPIKey("sk-ant-INVALID")
         let (service, _) = makeService(responses: [
             .init(status: 401, json: #"{"error":{"message":"invalid"}}"#),
         ])
