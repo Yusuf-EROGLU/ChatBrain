@@ -1,0 +1,51 @@
+# Build output
+build/
+DerivedData/
+*.xcarchive
+*.app
+*.dSYM
+*.dSYM.zip
+*.ipa
+
+# Xcode user state. The shared scheme under xcshareddata/ is tracked on purpose — without it
+# `xcodebuild -scheme Chatbrain` fails on a fresh clone.
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad
+*.xcscmblueprint
+*.xccheckout
+project.xcworkspace/
+
+# Xcode intermediates
+*.hmap
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.perspectivev3
+!default.perspectivev3
+
+# Swift Package Manager. Unused — the project has no dependencies — listed so a stray
+# resolution can never land in a commit.
+.build/
+.swiftpm/
+Package.resolved
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Chatbrain's own runtime data. The cache is reproducible from ~/.claude, and a stray transcript
+# would be someone's actual conversation history.
+cache.sqlite
+cache.sqlite-shm
+cache.sqlite-wal
+*.jsonl

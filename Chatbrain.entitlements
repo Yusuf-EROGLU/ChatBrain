@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  App Sandbox is OFF.
+
+	  Rationale: the app reads the session records under ~/.claude. With the sandbox on
+	  there is no access to that path in the home directory; it would require a
+	  security-scoped bookmark flow (see "The sandbox-on alternative" in the README).
+
+	  ~/.claude is NOT a TCC-protected location (unlike Desktop/Documents/Downloads),
+	  so with the sandbox off no permission prompt appears at all.
+
+	  The app never writes anything under ~/.claude; it is read-only.
+	-->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>
