@@ -69,7 +69,7 @@ struct TerminalLauncher {
     /// `~/Library/Application Support/Chatbrain/launch/`.
     ///
     /// **Not** `NSTemporaryDirectory()`, which is where these scripts used to go. The terminal
-    /// window's title and working directory showed `the opaque per-user temporary path…/T/Chatbrain`,
+    /// window's title and working directory showed the opaque per-user temporary path,
     /// which tells the user nothing and reads as though the app opened the wrong place. A stable,
     /// app-owned folder is also easier to reason about: `removeStaleScripts()` owns everything in
     /// it and nothing else writes there.

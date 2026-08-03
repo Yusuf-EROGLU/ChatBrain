@@ -405,7 +405,7 @@ now writes its own file, and `removeStaleScripts()` sweeps anything older than a
 
 Scripts live in `~/Library/Application Support/Chatbrain/launch/` rather than the temporary
 directory, so the terminal's window title and working directory show something meaningful instead of
-`the opaque per-user temporary path…/T/`.
+the opaque per-user temporary path.
 
 ### Single click vs. double click
 
