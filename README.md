@@ -1,0 +1,506 @@
+# Chatbrain
+
+**A macOS menu bar app for your Claude Code sessions.** It reads the session records Claude Code
+already keeps under `~/.claude`, shows them as a time-ordered, searchable list, tells you what each
+one was about, and gets you back into any of them with one click.
+
+Read-only, no third-party dependencies, no account, no telemetry. Nothing leaves your machine unless
+you explicitly ask for an AI summary.
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│ 🔍 Search sessions                          [★ 3] [Project ▾]  │
+├────────────────────────────────────────────────────────────────┤
+│  TODAY  3                                                      │
+│  ●★  Fix the flaky checkout test                        14:12   │
+│      AcmeCore · 11 prompts · working · fix/cart-total           │
+│  ◆   Add the CSV export endpoint                        11:40   │
+│      api-gateway · 24 prompts · 1h 12m                          │
+│  ◆   Rename the migration helper                        09:58   │
+│      AcmeCore · 6 prompts · 18m                                 │
+│                                                                │
+│  YESTERDAY  2                                                  │
+│  ◆★  Why does the installer throw on launch?            17:03   │
+│      AcmeCore · 31 prompts · 2h 40m                             │
+│  ○   Postgres index for the search query                10:21   │
+│      api-gateway · archived · 4 prompts                         │
+├────────────────────────────────────────────────────────────────┤
+│ 149 sessions · 2 live · 58 ms (9 cached)            ⟳  ⚙  ⏻   │
+└────────────────────────────────────────────────────────────────┘
+```
+
+*(Illustration. `--rows` prints the real thing in your terminal.)*
+
+## Why
+
+Claude Code writes every session to disk, but there is no way to look at those records from outside
+a terminal. `/resume` only lists recent sessions in the project you happen to be in, and after 30
+days the transcripts are cleaned up.
+
+On the machine this was built against the numbers were stark: **9 transcripts left on disk, while
+`history.jsonl` still remembered 688 sessions.** Almost all of the history was unreachable.
+
+Chatbrain answers one question — *what was I working on, and where?* — for both kinds of session: the
+ones with a full transcript and the ones only the prompt history remembers.
+
+## Features
+
+- **Every session in one list**, newest first, grouped by Today / Yesterday / This week / month.
+- **Sessions whose transcript was deleted are recovered** from `history.jsonl`, so a 30-day cleanup
+  no longer erases your history. They are marked `○` so you know detail is limited.
+- **Titles that mean something** — Claude Code's own `/rename` value, else the title it generated
+  for itself, else the first thing you actually asked.
+- **Summaries with no API key and no network**: preferring the recap Claude Code writes at the end
+  of each turn, then the last reply, then the prompts.
+- **Search across every prompt in every session** via SQLite FTS5 — including prompts in the middle
+  of a session, not just the first and last.
+- **Accent- and Turkish-aware search**: `guncelle` finds `güncelle`, `arastir` finds `araştır`.
+  `ı`/`İ` are folded correctly, which `remove_diacritics` cannot do.
+- **Live sessions** appear at the top with a pulsing dot while Claude Code is mid-turn.
+- **One click copies the resume command**, a double click **opens the session in a terminal**.
+- **Favorites** — star the sessions you keep coming back to and filter to just those.
+- **Rename** any session, including archived ones, without touching Claude Code's own records.
+- **Optional AI summary** through the Anthropic API, one session at a time, only when you ask.
+- **Updates itself live** as you work, via FSEvents.
+
+## Requirements
+
+| | |
+| --- | --- |
+| macOS | 14.0 or later |
+| Xcode | 16 or later (for `objectVersion 77` / filesystem-synchronized groups) |
+| Claude Code | any recent version; the app has been run against 2.1.16x – 2.1.22x records |
+| Dependencies | none |
+
+## Build and run
+
+```bash
+git clone <this repo> Chatbrain && cd Chatbrain
+
+xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
+           -derivedDataPath build build
+
+open build/Build/Products/Debug/Chatbrain.app
+```
+
+A 🧠 appears in the menu bar. There is no Dock icon and no window — `LSUIElement` is set, so the
+panel is the whole interface. Quit from the ⏻ button in the panel footer, or with ⌘Q while it is
+open.
+
+Run the tests:
+
+```bash
+xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
+           -derivedDataPath build test
+```
+
+**340 tests**, no network access, no writes outside temporary directories.
+
+> The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
+> from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
+> optional API key, because a changed signature makes it a different app as far as the Keychain is
+> concerned.
+
+## Using it
+
+### Rows
+
+| | |
+| --- | --- |
+| **click** | copy the resume command (`cd <project> && claude --resume <id>`) |
+| **double click** | open the session in a terminal, with that command already running |
+| ★ | toggle favorite (appears on hover; always visible once set) |
+| ✎ | shown when you have renamed the session |
+| ⋯ | details, rename, open in terminal, project folder, reveal transcript, favorite |
+
+A click that copies rather than opens is the opposite of the usual list convention, and nobody
+guesses a double click, so the row tooltip spells out both and the `⋯` menu lists them as well.
+
+Double-clicking a session that is **running right now** deliberately does nothing but warn: it is
+already open in a terminal somewhere, and resuming it again would leave two Claude Code processes
+appending to one transcript. The `⋯` menu offers the way through, labelled *"Open a second window in
+Terminal"* so the consequence is stated rather than hidden.
+
+### Status marks
+
+The dot on the leading edge of a row:
+
+| In the panel | In `--rows` | |
+| --- | --- | --- |
+| filled green | `●` | running right now (it pulses while Claude Code is working) |
+| filled grey | `◆` | finished; the transcript is on disk, full detail available |
+| hollow outline | `○` | archived — the transcript was deleted, only the prompt history remains |
+
+### Detail view
+
+`⋯ › Open details` shows the summary and its source, the prompt flow, metrics (prompt count,
+duration, Claude Code versions, git branch), and buttons for copying the resume command, opening a
+terminal, opening the project folder and revealing the transcript in Finder.
+
+### Search and filters
+
+Type in the search field to match titles, project names, branches and **every prompt** in every
+session. The ★ button restricts the list to favorites, and the project menu to one project; all
+three compose.
+
+## Privacy
+
+- **`~/.claude` is only ever read.** Not one line of code writes there. See
+  [Why the rename is not written back](#why-the-rename-is-not-written-back-into-claude).
+- **No network by default.** The list, titles and summaries are produced entirely on your machine.
+  The only outbound request the app can make is an AI summary you asked for by clicking a button.
+- **No telemetry, no analytics, no crash reporting.**
+- **The API key, if you set one, lives in the Keychain** (`kSecClassGenericPassword`), never in a
+  settings file and never in a request body — only in the `x-api-key` header.
+- **The cache holds your prompts** (that is what makes them searchable). It lives at
+  `~/Library/Application Support/Chatbrain/cache.sqlite`, is reproducible, and can be deleted at any
+  time.
+
+## How it works
+
+### Architecture
+
+```
+~/.claude/
+├── projects/<encoded-cwd>/<sessionId>.jsonl   the transcripts        → TranscriptParser
+├── history.jsonl                              every prompt ever sent → HistoryIndex
+└── sessions/<pid>.json                        what is running now    → LiveSessions
+                        │
+                        ▼
+              SessionIndexBuilder ──── merges the three, reuses unchanged rows from the cache
+                        │
+                        ▼
+     SessionCache (SQLite + FTS5) ◄──► SessionStore (@Observable, @MainActor)
+                        │                          ▲
+                        │                          │ FolderWatcher (FSEvents, throttled)
+                        ▼
+                    MenuBarView — list · detail · settings
+```
+
+| Layer | Directory | What lives there |
+| --- | --- | --- |
+| Parsing | `Chatbrain/Parsing` | the tolerant JSONL reader, prompt filter, path decoding, live sessions |
+| Model | `Chatbrain/Model` | `SessionSummary`, title resolution, grouping, row presentation, search folding |
+| Store | `Chatbrain/Store` | SQLite cache, FTS5 query building, the observable store, settings |
+| Summarize | `Chatbrain/Summarize` | local summarizer, digest builder, Anthropic client, Keychain |
+| Watch | `Chatbrain/Watch` | the FSEvents watcher |
+| Services | `Chatbrain/Services` | clipboard, terminal launcher, click routing |
+| UI | `Chatbrain/UI` | the panel, rows, detail, settings |
+| Diagnostics | `Chatbrain/Diagnostics` | the `--flag` modes described below |
+
+### The record format
+
+Claude Code's `~/.claude/projects/<folder>/<sessionId>.jsonl` format is **undocumented by Anthropic
+and changes between versions — even inside a single file** (measured: 2.1.162 → 2.1.220 in one
+file). So the parser is written field by field and tolerant of absence rather than per-version.
+Unknown line types and unknown fields are not errors.
+
+Every trap it has to handle is documented next to the code that handles it:
+
+| Topic | File |
+| --- | --- |
+| The folder-name encoding is lossy; mapping it back onto real paths | `Parsing/ClaudePaths.swift` |
+| The `session_id` (snake_case) trap; non-monotonic timestamps | `Parsing/TranscriptLine.swift` |
+| Telling a real human prompt from the noise around it | `Parsing/PromptFilter.swift` |
+| Head/tail reading, skipping noise lines | `Parsing/TranscriptParser.swift` |
+| Recovering sessions whose transcript was deleted | `Parsing/HistoryIndex.swift` |
+| The caching trap in `URL.resourceValues` | `Parsing/FileStamp.swift` |
+| Turkish search folding (ı/İ/ğ/ş/ç/ö/ü) | `Model/SearchFold.swift` |
+| Turning user input into FTS5 syntax | `Store/FTSQuery.swift` |
+| Cache validity and the two-stage launch | `Store/SessionCache.swift` |
+| Why favorites and names live in their own tables | `Store/SessionCache.swift` |
+| Throttle, not debounce | `Watch/FolderWatcher.swift` |
+| Summary source order, markdown cleanup | `Summarize/LocalSummarizer.swift` |
+| What is sent to the API, trimming and fingerprinting | `Summarize/SessionDigest.swift` |
+
+Three findings worth pulling out of the comments:
+
+- **The session id is the filename, never the `session_id` field.** A resumed session carries the
+  *previous* session's id in `session_id` (snake_case) while `sessionId` (camelCase) holds the
+  current one. One measured file contains both values.
+- **Timestamps are not monotonic.** Eight of nine measured files have out-of-order lines, and seven
+  line types carry no timestamp at all, so `startedAt`/`endedAt` are the min and max rather than the
+  first and last.
+- **`isMeta` is not enough to filter noise.** Slash-command echoes arrive with `isMeta: false`. The
+  reliable signal is `promptSource == "typed"`, which was clean across all 85 measured samples.
+
+### Titles
+
+In priority order: the `/rename` value (`custom-title`) → the title Claude Code generated
+(`ai-title`) → the first human prompt, reduced to one line → the `slug` → for archived sessions, the
+first substantive prompt in `history.jsonl`.
+
+The first prompt beats the slug on purpose: a slug is "first prompt plus two random words"
+(`lutfen-kritiklere-once-vererek-glittery-allen`), so the prompt itself is always more informative.
+
+### Recovering deleted sessions
+
+`history.jsonl` holds every prompt ever sent, with `sessionId`, `project` and an epoch-millisecond
+timestamp. Grouping by session recovers sessions whose transcript is long gone.
+
+Most of what is in there is not worth showing. Of 688 recovered sessions on the development machine,
+**540 contained nothing but slash commands** — 474 of those came from an automated `/usage` probe by
+another tool. After filtering slash commands, `[Pasted text #N]`, `[Image #N]` and prompts shorter
+than four characters, 139 archived sessions remained, alongside the 9 with transcripts.
+
+### Search
+
+Two paths, same folding function:
+
+- **With the cache**: SQLite FTS5, covering every prompt and every reply text in the session.
+- **Without it**: an in-memory match against a precomputed `searchBlob` — title, project, branch,
+  first and last prompt.
+
+FTS5's `remove_diacritics 2` does not fold Turkish `ı`/`İ` (they are separate letters, not accented
+`i`), so the folding is done in Swift — `ı İ→i`, `ğ→g`, `ş→s`, `ç→c`, `ö→o`, `ü→u` plus an
+*invariant* lowercase, because a Turkish-locale lowercase turns `I` into `ı`, the wrong direction.
+Both the indexed text and the query go through the same function.
+
+### The cache
+
+`~/Library/Application Support/Chatbrain/cache.sqlite`, via the SQLite3 C API. Fully reproducible —
+delete it and it rebuilds; bump the schema and it resets itself.
+
+Launch is two-stage: cached rows are on screen immediately while the full scan runs behind them.
+A transcript is re-parsed only when its own `(size, modification time)` pair changes — not when
+`history.jsonl` changes, because that file changes on every prompt.
+
+Three tables sit **outside** the schema reset, because nothing local can regenerate them:
+`favorites`, `custom_names` and `ai_summaries` (that last one cost money to produce).
+
+### Summaries, without a key
+
+In an order based on which data really is a summary:
+
+1. **Claude Code's own recap** — it writes one at the end of each turn, usually in the shape "what
+   was done + what is next". Nothing we could compute beats it.
+2. **The last reply** — its first line is often a heading stating the result. Code blocks are
+   skipped and markdown markers stripped.
+3. **The prompts** — for archived sessions this is all there is.
+
+Across a 40-session sample the distribution was recap 4, reply 5, prompts 31 — no session was left
+without a summary. The panel labels which source was used, so a derived summary is never mistaken
+for one Claude wrote.
+
+### AI summary (optional, off by default)
+
+Enter an Anthropic API key in Settings and the "Summarize with AI" button in the detail view becomes
+live.
+
+- **Only on an explicit click, only for that one session.** There is no bulk or background
+  summarizing; fragments of 148 sessions never quietly go to an API.
+- **What is sent**: title, project path, git branch, time range, the first 3 and last 2 prompts, the
+  first and last reply text, Claude Code's own recap. Capped at 12 KB — one measured session's raw
+  text reaches 155 KB.
+- **What is not**: tool output, file contents, `thinking` blocks, intermediate prompts.
+- **The result is cached** against a SHA-256 of the exact input, so nothing is paid for twice unless
+  the session changed.
+- Model selectable: Sonnet 5 (default), Opus 5, Haiku 4.5.
+
+### Live refresh
+
+`~/.claude` is watched with FSEvents; refreshes are incremental, so unchanged transcripts come from
+the cache.
+
+**Throttle, not debounce.** A trailing-edge debounce fires "N seconds after the changes stop" — but
+an active session writes continuously for minutes, so the changes never stop, the debounce never
+fires and the list never updates. Instead the first change is reflected immediately and further
+refreshes happen at most once every 1.5 seconds. Folders that churn but do not matter
+(`telemetry/`, `shell-snapshots/`, `paste-cache/`) are filtered out.
+
+### Opening a terminal
+
+There is no "run this command in Terminal" API, so `Services/TerminalLauncher.swift` writes the
+command to a small executable `.command` file and hands it to LaunchServices — what double-clicking
+a script in Finder does.
+
+`tell application "Terminal" to do script …` is deliberately avoided: Apple Events need Automation
+consent, which is a TCC prompt keyed to the code signature, and an ad-hoc signature changes on every
+build, so the prompt would return every time. Opening a file needs no permission at all.
+
+The script runs `session.resumeCommand` **verbatim**, which keeps a promise worth having: what a
+double click runs is character for character what a single click copies. Measured: Terminal runs a
+`.command` from a **login** shell, so the script inherits a PATH that has been through `.zprofile`
+and `.zshrc` and finds `claude` without the app having to locate the binary. When the session ends
+the script hands the window to an interactive shell rather than leaving a dead "[Process completed]"
+behind — which also keeps an error from the command above readable.
+
+Which app opens is resolved from the `.command` file type, not hardcoded, so it says "Open in iTerm"
+for anyone who has set that as the handler.
+
+The session id is interpolated unquoted, so ids containing anything a shell could act on are
+**refused** rather than escaped. `--termtest` checks this from both sides: `zsh -n` parses every
+generated script, and the command line is run against stubbed `cd`/`claude` to show the argv the
+shell really builds — `a b; echo pwned` arrives as one argument and the `echo` never runs.
+
+### Single click vs. double click
+
+Both come from the mouse event's `clickCount`, read from `NSApp.currentEvent` inside the button's
+action (`Services/RowClickRouter.swift`).
+
+SwiftUI's `TapGesture(count: 2)` — with `exclusively(before:)` or stacked as a second
+`onTapGesture` — cannot admit a single tap until the double-click interval expires, because until
+then the tap might still become a double. Copying, the commonest action, would lag half a second.
+
+Measured instead: a `.plain` SwiftUI `Button` fires its action **once per click**, and in the action
+`NSApp.currentEvent` is the `leftMouseUp` that ran it, carrying `clickCount` 1 and then 2. So the
+first click copies immediately and the second adds the terminal on top. A double click therefore
+copies *and* opens, deliberately — the command is on the clipboard either way. Third and later
+clicks of a burst are dropped so a triple click cannot stack up windows.
+
+`NSEvent.clickCount` **raises an exception** on a non-mouse event, so the type is checked first: a
+row activated from the keyboard would otherwise take the app down.
+
+## Renaming
+
+`⋯ › Rename…` turns the row's title into a text field: Enter saves, Esc cancels, clicking away
+saves, an empty name restores the original. The pencil in the detail header opens the same edit —
+both views share one editing session in `SessionStore`. Renamed rows carry a small `✎`.
+
+The derived title is **not** overwritten. `SessionSummary.title` keeps whatever the index derived and
+`displayTitle` layers your name on top; stashing the old title away would mean carrying hidden state
+purely so "reset name" could undo it.
+
+After a rename the row says **"Renamed in Chatbrain only — Claude Code keeps its own name"** for four
+seconds, and the detail view carries a standing note showing what Claude Code's own session list
+calls it. The obvious expectation is that renaming here renames it everywhere, so both places say
+plainly that it does not. To answer that accurately the index carries Claude Code's own titles
+(`custom-title` and `ai-title`) alongside the derived one — the derived title is no substitute, since
+it is often built from the first prompt, which Claude Code never displays.
+
+### Why the rename is not written back into `~/.claude`
+
+Claude Code stores its titles as `custom-title` lines in the transcript, so writing one there would
+make the rename show up in `/resume` too. Three measurements ruled it out:
+
+- **139 of 148 sessions are archive-only.** Their transcript was deleted, so there is nothing to
+  write to; only 9 could ever be renamed this way.
+- **A running session would overwrite it.** Claude Code re-appends its current title every turn (100
+  identical `custom-title` lines measured in one session, 54 in another), so a name written into a
+  live session is superseded on the next turn.
+- **The read-only guarantee is load-bearing.** It is what keeps the app out of TCC-protected
+  territory and makes it impossible for a bug here to damage conversation history.
+
+For a session that is **not** running, a written name would actually stick: one session carries the
+same `custom-title` across multiple resumes and five Claude Code versions, which only works if Claude
+Code reads the last one back at startup. So the option is open if it is ever wanted — as an explicit
+per-session action, disabled for live and archived sessions.
+
+Names therefore live in Chatbrain's own `custom_names` table. Because a rename does not regenerate
+the FTS document (those are only rebuilt when the transcript changes), search unions FTS hits with an
+in-memory match on the custom name — otherwise a freshly renamed session would be unfindable by its
+new name.
+
+## Performance
+
+Measured on the development machine: 148 sessions, 13 MB of transcripts, Apple silicon.
+
+| | first paint | full scan |
+| --- | --- | --- |
+| First launch (empty cache) | 534 ms | 534 ms, 9 transcripts parsed |
+| Later launches | **1.2 ms** (from cache) | 58 ms, 9 transcripts reused |
+
+| | |
+| --- | --- |
+| Write → list updated (FSEvents) | 916–1509 ms, average 1360 ms |
+| Detail view for a 7.2 MB transcript | 177 ms |
+| Folder-name resolution | ~0.05 ms (it was 9.7 s before; see below) |
+
+## Diagnostic modes
+
+The app can be run from a terminal, which is how it is verified without screen recording or
+accessibility permission. Normal use never triggers these.
+
+```bash
+APP=build/Build/Products/Debug/Chatbrain.app/Contents/MacOS/Chatbrain
+
+$APP --selftest            # is LSUIElement in effect, did the menu bar item install
+$APP --dump                # raw result of the ~/.claude scan: sessions, title sources, durations
+$APP --rows                # the list exactly as the UI will render it
+$APP --paneltest           # clicks the menu bar button, measures that the panel opened and filled
+$APP --cachetest           # cold/warm scans and FTS5 search against a temporary cache
+$APP --detail [id-prefix]  # the detail view's summary and prompt flow
+$APP --apitest             # the whole AI summary path WITHOUT TOUCHING THE NETWORK
+$APP --summarize <prefix>  # a real API call with the stored key
+$APP --hardening           # survival against corrupt, truncated and missing files
+$APP --watchtest           # write → list-updated latency
+$APP --termtest            # the double click → terminal path (opens one terminal window)
+```
+
+`--dump`, `--rows` and `--detail` go through the very same types the UI uses
+(`SessionIndexBuilder`, `SessionGrouper`, `SessionRowPresentation`, `LocalSummarizer`), so what you
+see in the terminal is what the panel shows.
+
+`--cachetest`'s search expectations name transcripts from the development machine; on yours it will
+report them as skipped rather than failed.
+
+## Design decisions
+
+### Why App Sandbox is off
+
+The app reads `~/.claude`. With the sandbox on there is no access to that path at all; it would mean
+making the user pick the folder and holding a security-scoped bookmark.
+
+`~/.claude` is **not** a TCC-protected location (unlike Desktop, Documents and Downloads), so with
+the sandbox off no permission prompt appears.
+
+**That guarantee rests on the app never leaving `~/.claude`.** An early version's folder resolver
+walked the real filesystem and stepped into `~/Desktop`. On an app whose signature has changed macOS
+opens a consent dialog and blocks the `open()` call indefinitely — measured: the process hung for
+**eight minutes at 0% CPU**. Resolution is now pure string matching against the paths already
+recorded in `history.jsonl`, which also took it from 9.7 s to 0.05 ms.
+
+**The sandbox-on alternative** (not implemented): on first launch the user picks `~/.claude` via
+`NSOpenPanel` → `URL.bookmarkData(options: .withSecurityScope)` goes into `UserDefaults` → every
+launch resolves it and brackets access with `startAccessingSecurityScopedResource()` /
+`stopAccessing…`, with the `com.apple.security.files.user-selected.read-only` entitlement. The cost
+is a mandatory folder picker on first launch, keeping the file watcher inside scoped access, and a
+re-pick flow when the bookmark goes stale. Unnecessary unless Mac App Store distribution is needed.
+
+### Why no dependencies
+
+`Foundation`, `SwiftUI`, `AppKit`, `SQLite3`, `URLSession`, `CoreServices`, `Security`. An app that
+reads your conversation history should be auditable in one `git clone`, and nothing in the problem
+needs more.
+
+### Why the Xcode project is hand-written
+
+`project.pbxproj` uses `objectVersion = 77` with `PBXFileSystemSynchronizedRootGroup`, so source
+files are not listed one by one. Adding a file needs no project edit, and diffs stay readable.
+
+## Limitations
+
+- **The format is undocumented and moves.** A Claude Code update can change it; the parser is built
+  to degrade rather than break, but a new line type may simply be ignored until it is taught.
+- **Renaming affects Chatbrain only** — see [above](#why-the-rename-is-not-written-back-into-claude).
+- **Archived sessions have no transcript.** Prompt history only: no replies, no durations, and
+  `claude --resume` on them will fail (in a terminal window where you can read why).
+- **Not signed or notarized.** Gatekeeper will ask once; the Keychain will ask again after each
+  rebuild.
+- **Not tested against a `~/.claude` in a non-default location.**
+- **Single machine only.** No syncing.
+
+## Roadmap
+
+Nothing here is promised; it is the list of things deliberately left out.
+
+- Writing the name back into Claude Code as an explicit per-session action (the measurements say it
+  would work for stopped sessions).
+- A terminal-app preference, instead of following the `.command` handler.
+- Exporting a transcript to Markdown.
+- Keyboard navigation of the list.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short: no dependencies, never write to `~/.claude`, parse
+defensively per field, measure before you claim, and both Debug **and** Release must build.
+
+## License
+
+[MIT](LICENSE).
+
+## Disclaimer
+
+Chatbrain is an unofficial, independent project. It is not affiliated with, endorsed by or supported
+by Anthropic. It reads a file format that Anthropic does not document and may change at any time.
+Claude and Claude Code are trademarks of Anthropic.
