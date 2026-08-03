@@ -58,6 +58,7 @@ ones with a full transcript and the ones only the prompt history remembers.
   `ı`/`İ` are folded correctly, which `remove_diacritics` cannot do.
 - **Live sessions** appear at the top with a pulsing dot while Claude Code is mid-turn.
 - **One click copies the resume command**, a double click **opens the session in a terminal**.
+- **Start a new session** in the selected project's folder, straight from the list.
 - **Favorites** — star the sessions you keep coming back to and filter to just those.
 - **Rename** any session, including archived ones, without touching Claude Code's own records.
 - **Optional AI summary** through the Anthropic API, one session at a time, only when you ask.
@@ -94,7 +95,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**340 tests**, no network access, no writes outside temporary directories.
+**360 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -109,6 +110,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
 | --- | --- |
 | **click** | copy the resume command (`cd <project> && claude --resume <id>`) |
 | **double click** | open the session in a terminal, with that command already running |
+| **New chat in \<project\>** | start a fresh session in the selected project's folder (shown while a project is selected) |
 | ★ | toggle favorite (appears on hover; always visible once set) |
 | ✎ | shown when you have renamed the session |
 | ⋯ | details, rename, open in terminal, project folder, reveal transcript, favorite |
@@ -142,6 +144,19 @@ terminal, opening the project folder and revealing the transcript in Finder.
 Type in the search field to match titles, project names, branches and **every prompt** in every
 session. The ★ button restricts the list to favorites, and the project menu to one project; all
 three compose.
+
+### Starting a new session
+
+Pick a project from the filter menu and a **"New chat in \<project\>"** button appears above the
+list. It opens a terminal in that folder and runs `claude`. The button only exists while a project is
+selected, because that is the only moment the app knows which folder you mean — with no filter the
+list spans every project and there would be nothing to pass to `cd`.
+
+The project label is the last path component, so two projects in different parents can share it
+(`~/a/Core` and `~/b/Core`). When that happens the button becomes a menu of the actual folders,
+most recently used first, instead of guessing. If the folder is gone, or was never recorded, the
+button stays visible but disabled and says which of the two it is — silently hiding it after you
+picked a project would read as a bug.
 
 ## Privacy
 
@@ -311,27 +326,55 @@ refreshes happen at most once every 1.5 seconds. Folders that churn but do not m
 ### Opening a terminal
 
 There is no "run this command in Terminal" API, so `Services/TerminalLauncher.swift` writes the
-command to a small executable `.command` file and hands it to LaunchServices — what double-clicking
-a script in Finder does.
-
-`tell application "Terminal" to do script …` is deliberately avoided: Apple Events need Automation
-consent, which is a TCC prompt keyed to the code signature, and an ad-hoc signature changes on every
-build, so the prompt would return every time. Opening a file needs no permission at all.
+command to a small executable `.command` file. `tell application "Terminal" to do script …` is
+deliberately avoided: Apple Events need Automation consent, which is a TCC prompt keyed to the code
+signature, and an ad-hoc signature changes on every build, so the prompt would return every time.
 
 The script runs `session.resumeCommand` **verbatim**, which keeps a promise worth having: what a
-double click runs is character for character what a single click copies. Measured: Terminal runs a
-`.command` from a **login** shell, so the script inherits a PATH that has been through `.zprofile`
-and `.zshrc` and finds `claude` without the app having to locate the binary. When the session ends
-the script hands the window to an interactive shell rather than leaving a dead "[Process completed]"
-behind — which also keeps an error from the command above readable.
+double click runs is character for character what a single click copies. Measured on both routes
+below: the script inherits a PATH that has been through `.zprofile` and `.zshrc` and finds `claude`
+without the app having to locate the binary. When the session ends the script hands the window to an
+interactive shell rather than leaving a dead "[Process completed]" behind — which also keeps an error
+from the command above readable.
 
 Which app opens is resolved from the `.command` file type, not hardcoded, so it says "Open in iTerm"
 for anyone who has set that as the handler.
 
 The session id is interpolated unquoted, so ids containing anything a shell could act on are
 **refused** rather than escaped. `--termtest` checks this from both sides: `zsh -n` parses every
-generated script, and the command line is run against stubbed `cd`/`claude` to show the argv the
-shell really builds — `a b; echo pwned` arrives as one argument and the `echo` never runs.
+generated script, and the command line is run against stubbed `cd`/`claude` that report their
+argument count — `a b; echo pwned` arrives as **one** argument and the `echo` never runs.
+
+#### Two routes, because one of them prompts
+
+How the script reaches the terminal decides whether the user gets a permission dialog:
+
+| Route | How | Used for |
+| --- | --- | --- |
+| **document** | `NSWorkspace.open(script)` — what double-clicking it in Finder does | Terminal.app and anything unknown |
+| **program** | `open -na <app> --args -e <script>` — the terminal runs the script as its command | Ghostty |
+
+Ghostty asks **"Allow Ghostty to execute …?"** every single time it is handed a script as a
+document, wherever that script lives, and has no setting to turn it off. Given the same script as
+its command, it just runs it. Measured difference: 4/4 launches at ~900 ms on the program route,
+against 0/3 and 2.4–8.7 s on the document route — the "slowness" was the dialog waiting for an
+answer.
+
+Ghostty's `-e` takes **one** program. `-e /bin/sh -c "…"` opens a window reading *"Oh, no. The
+terminal failed to initialize"*, which is why a single executable file is what gets passed.
+`programRouteTerminals` holds the bundle identifiers on the program route; entries go in only after
+measuring, never from documentation.
+
+#### One file per launch, not per session
+
+A stable filename per session was tidier and wrong. A terminal may not read the script until seconds
+after the launch, and three launches of one identical path produced two runs that **both ran the
+third launch's command** — so clicking row A then row B could open B twice and A never. Each launch
+now writes its own file, and `removeStaleScripts()` sweeps anything older than an hour.
+
+Scripts live in `~/Library/Application Support/Chatbrain/launch/` rather than the temporary
+directory, so the terminal's window title and working directory show something meaningful instead of
+`the opaque per-user temporary path…/T/`.
 
 ### Single click vs. double click
 
@@ -487,6 +530,7 @@ Nothing here is promised; it is the list of things deliberately left out.
 - Writing the name back into Claude Code as an explicit per-session action (the measurements say it
   would work for stopped sessions).
 - A terminal-app preference, instead of following the `.command` handler.
+- More terminals on the program route; only Ghostty has been measured to need it.
 - Exporting a transcript to Markdown.
 - Keyboard navigation of the list.
 

@@ -4,23 +4,33 @@ import UniformTypeIdentifiers
 /// Opens a session in a terminal window, with its resume command already running.
 ///
 /// macOS has no "run this command in Terminal" API, so the command is written to a small
-/// executable `.command` file which is then handed to LaunchServices — exactly what
-/// double-clicking a script in Finder does.
+/// executable `.command` file. **How that file reaches the terminal decides whether the user gets
+/// a permission dialog**, and there are two routes:
+///
+/// - **As a document** — `NSWorkspace.open(script)`, exactly what double-clicking it in Finder
+///   does. Terminal.app runs it silently, from a login shell, in 0.8 s.
+/// - **As a program** — launch the terminal with the script as its command. Ghostty asks
+///   *"Allow Ghostty to execute …?"* every single time it is handed a script as a document, and
+///   has no setting to turn that off; given the script as a program instead, it just runs it.
+///
+/// So the route is chosen per terminal. Only Ghostty is on the program list, because it is the
+/// only one measured to need it — see `programRouteTerminals`.
 ///
 /// The obvious alternative, `tell application "Terminal" to do script …`, is deliberately not
 /// used: sending Apple Events needs Automation consent, which means a TCC prompt keyed to the
 /// app's code signature. This project is ad-hoc signed and the signature changes on every build,
 /// so that prompt would come back every time — and a stuck TCC prompt has already cost this
-/// project an eight-minute hang once. Opening a file needs no permission at all.
+/// project an eight-minute hang once.
 ///
-/// Measured on this machine: Terminal runs a `.command` file from a **login** shell (the script's
-/// parent process is `-zsh`), so the script inherits a PATH that has been through `.zprofile` and
-/// `.zshrc`. `claude` is therefore found without Chatbrain having to locate the binary itself.
+/// Measured on this machine, on both routes: the script inherits a PATH that has been through
+/// `.zprofile` and `.zshrc`, so `claude` is found without Chatbrain having to locate the binary.
 struct TerminalLauncher {
     enum Failure: Error, Equatable {
         /// The session id would land unquoted in the script, and it holds characters a shell
         /// would interpret. No real id does; this is a wall, not a workaround.
         case unsafeSessionId(String)
+        /// Starting a new session needs a directory to start it in.
+        case directoryMissing(String)
         case couldNotWriteScript(String)
         /// LaunchServices refused the file — no application is registered for `.command`.
         case couldNotOpen(String)
@@ -29,6 +39,8 @@ struct TerminalLauncher {
             switch self {
             case .unsafeSessionId:
                 return "This session's id can't be used in a shell command."
+            case .directoryMissing:
+                return "That project folder no longer exists."
             case .couldNotWriteScript(let reason):
                 return "Couldn't write the launch script: \(reason)"
             case .couldNotOpen:
@@ -37,38 +49,150 @@ struct TerminalLauncher {
         }
     }
 
-    /// Where the scripts are written. Temporary by design — the file is a courier, not a document.
+    /// How the script gets to the terminal.
+    enum LaunchRequest: Equatable {
+        /// Hand the script to LaunchServices as a document, for the app registered for
+        /// `.command`.
+        case openDocument(URL)
+        /// Launch the terminal and give it the script as the command to run.
+        case runProgram(app: URL, arguments: [String])
+    }
+
+    /// Where the scripts are written.
     let directory: URL
-    /// Hands the file to LaunchServices. Injected so tests exercise the real script writing
-    /// without a terminal window appearing.
-    let openFile: (URL) -> Bool
+    /// Performs the launch. Injected so tests exercise the real script writing, and can assert the
+    /// exact request, without a terminal window appearing.
+    let perform: (LaunchRequest) -> Bool
 
     static let shared = TerminalLauncher()
 
+    /// `~/Library/Application Support/Chatbrain/launch/`.
+    ///
+    /// **Not** `NSTemporaryDirectory()`, which is where these scripts used to go. The terminal
+    /// window's title and working directory showed `the opaque per-user temporary path…/T/Chatbrain`,
+    /// which tells the user nothing and reads as though the app opened the wrong place. A stable,
+    /// app-owned folder is also easier to reason about: `removeStaleScripts()` owns everything in
+    /// it and nothing else writes there.
+    ///
+    /// It does **not** avoid a permission dialog. Ghostty asks *"Allow Ghostty to execute …?"* for a
+    /// script handed to it as a document wherever that script lives; that is what the program route
+    /// in `launchRequest(script:terminal:)` is for.
+    static func defaultDirectory() -> URL {
+        // Shares the app's support folder with the cache, so there is one place to delete.
+        SessionCache.defaultDirectory().appendingPathComponent("launch", isDirectory: true)
+    }
+
     init(
-        directory: URL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-            .appendingPathComponent("Chatbrain", isDirectory: true),
-        openFile: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
+        directory: URL = TerminalLauncher.defaultDirectory(),
+        perform: @escaping (LaunchRequest) -> Bool = TerminalLauncher.performWithLaunchServices
     ) {
         self.directory = directory
-        self.openFile = openFile
+        self.perform = perform
+    }
+
+    /// Terminals that must be given the script as a **program** rather than as a document.
+    ///
+    /// Ghostty is here because handing it a `.command` as a document makes it ask *"Allow Ghostty
+    /// to execute …?"* on every launch, with no setting to disable it. Given the same script as its
+    /// command it runs without asking.
+    ///
+    /// Everything else stays on the document route, which is the one macOS is built around.
+    /// Entries are added only after measuring, not from documentation.
+    static let programRouteTerminals: Set<String> = ["com.mitchellh.ghostty"]
+
+    /// Which route this script takes.
+    ///
+    /// `arguments` is `["-e", <path>]`: Ghostty's `-e` takes **one** program. Passing a command
+    /// with its own arguments (`-e /bin/sh -c "…"`) opens a window showing a launch error, which
+    /// is why the script — a single executable file — is what gets passed.
+    static func launchRequest(script: URL, terminal: TerminalApp?) -> LaunchRequest {
+        guard let terminal,
+              let identifier = terminal.bundleIdentifier,
+              programRouteTerminals.contains(identifier)
+        else { return .openDocument(script) }
+        return .runProgram(app: terminal.url, arguments: ["-e", script.path])
+    }
+
+    /// The terminal registered for `.command` files.
+    struct TerminalApp: Equatable {
+        let url: URL
+        let bundleIdentifier: String?
+
+        var displayName: String { TerminalLauncher.displayName(ofApplicationAt: url) }
+    }
+
+    /// Resolved once: the handler does not change while the app runs, and the lookup is measured at
+    /// 0.069 ms, which is 10 ms across a full list render.
+    static let resolvedTerminal: TerminalApp? = {
+        guard let type = UTType("com.apple.terminal.shell-script"),
+              let url = NSWorkspace.shared.urlForApplication(toOpen: type)
+        else { return nil }
+        return TerminalApp(url: url, bundleIdentifier: Bundle(url: url)?.bundleIdentifier)
+    }()
+
+    /// The real launch.
+    ///
+    /// The program route goes through `/usr/bin/open -na`, which is the invocation Ghostty's own
+    /// `--help` documents for passing arguments on macOS, and unlike
+    /// `NSWorkspace.openApplication` it reports its outcome synchronously.
+    static func performWithLaunchServices(_ request: LaunchRequest) -> Bool {
+        switch request {
+        case .openDocument(let url):
+            return NSWorkspace.shared.open(url)
+
+        case .runProgram(let app, let arguments):
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            process.arguments = ["-na", app.path, "--args"] + arguments
+            do {
+                try process.run()
+                process.waitUntilExit()
+                return process.terminationStatus == 0
+            } catch {
+                return false
+            }
+        }
     }
 
     // MARK: - Launching
 
-    /// Writes the launch script and opens it. Returns the script's location.
+    /// Resumes an existing session. Returns the script's location.
     @discardableResult
     func launch(_ session: SessionSummary) throws -> URL {
         guard Self.isShellSafe(sessionId: session.id) else {
             throw Failure.unsafeSessionId(session.id)
         }
+        return try write(
+            script: Self.script(for: session),
+            named: Self.scriptName(for: session)
+        )
+    }
 
+    /// Starts a **new** session in a directory — `claude` with no `--resume`.
+    ///
+    /// The directory is checked here rather than trusted: without it a deleted folder would fail
+    /// the `cd` and drop the user into a shell in their home directory, which looks like the app
+    /// opened the wrong project rather than like an error.
+    @discardableResult
+    func launchNewSession(in path: String) throws -> URL {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else { throw Failure.directoryMissing(path) }
+
+        return try write(
+            script: Self.script(newSessionIn: path),
+            named: Self.newSessionScriptName(for: path)
+        )
+    }
+
+    private func write(script: String, named name: String) throws -> URL {
         removeStaleScripts()
 
-        let url = directory.appendingPathComponent(Self.scriptName(for: session))
+        let url = directory.appendingPathComponent(name)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try Self.script(for: session).write(to: url, atomically: true, encoding: .utf8)
+            try script.write(to: url, atomically: true, encoding: .utf8)
             // Written after the file, not before: an atomic write replaces the file, which would
             // drop permissions set on an earlier one.
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
@@ -76,7 +200,8 @@ struct TerminalLauncher {
             throw Failure.couldNotWriteScript(error.localizedDescription)
         }
 
-        guard openFile(url) else { throw Failure.couldNotOpen(url.path) }
+        let request = Self.launchRequest(script: url, terminal: Self.resolvedTerminal)
+        guard perform(request) else { throw Failure.couldNotOpen(url.path) }
         return url
     }
 
@@ -84,17 +209,7 @@ struct TerminalLauncher {
     ///
     /// Resolved from the `.command` file type rather than hardcoded, so someone who has pointed
     /// `.command` at iTerm sees the truth. Falls back to "Terminal", the system default.
-    var appName: String { Self.resolvedAppName }
-
-    /// Resolved once. Every row's `⋯` menu names the app, and measured at 0.069 ms a lookup that
-    /// is 10 ms per full list render — enough to feel while typing in the search field. The
-    /// handler does not change while the app is running.
-    private static let resolvedAppName: String = {
-        guard let type = UTType("com.apple.terminal.shell-script"),
-              let url = NSWorkspace.shared.urlForApplication(toOpen: type)
-        else { return "Terminal" }
-        return displayName(ofApplicationAt: url)
-    }()
+    var appName: String { Self.resolvedTerminal?.displayName ?? "Terminal" }
 
     /// `FileManager.displayName` honours Finder's "show all filename extensions", which would put
     /// "Open in Terminal.app" on a button. The localized name is kept, the extension is not.
@@ -105,17 +220,36 @@ struct TerminalLauncher {
 
     // MARK: - The script
 
-    /// The script contents.
+    /// Resuming a session.
     ///
     /// The command line is `session.resumeCommand` **verbatim**, which makes a promise worth
     /// keeping: what a double click runs is character for character what a single click copies.
     static func script(for session: SessionSummary) -> String {
+        script(running: session.resumeCommand,
+               describedAs: "Reopens a Claude Code session.",
+               note: "Session: \(session.id)")
+    }
+
+    /// Starting a new session in a directory.
+    static func script(newSessionIn path: String) -> String {
+        script(running: newSessionCommand(in: path),
+               describedAs: "Starts a new Claude Code session.",
+               note: "Folder: \(path)")
+    }
+
+    /// The command a new session runs. Deliberately just `claude`: any flag here would be a
+    /// preference the app never asked the user about.
+    static func newSessionCommand(in path: String) -> String {
+        "cd \(SessionSummary.shellQuoted(path)) && claude"
+    }
+
+    private static func script(running command: String, describedAs purpose: String, note: String) -> String {
         """
         #!/bin/zsh
-        # Written by Chatbrain to reopen a Claude Code session. Safe to delete.
-        # Session: \(session.id)
+        # Written by Chatbrain. \(purpose) Safe to delete.
+        # \(singleLine(note))
 
-        \(session.resumeCommand)
+        \(command)
 
         # Hand the window to an interactive shell when the session ends, instead of leaving a
         # dead "[Process completed]" window behind. This also keeps the error visible if the
@@ -124,13 +258,42 @@ struct TerminalLauncher {
         """
     }
 
-    /// One file per session, so double-clicking the same row repeatedly reuses a single script
-    /// instead of littering the temporary directory.
-    static func scriptName(for session: SessionSummary) -> String {
-        "chatbrain-resume-\(sanitizedForFilename(session.id)).command"
+    /// Keeps a comment on one line. A path may legally contain a newline, which would otherwise
+    /// end the comment and turn the rest of it into a command.
+    private static func singleLine(_ text: String) -> String {
+        text.components(separatedBy: .newlines).joined(separator: " ")
     }
 
-    static let scriptPrefix = "chatbrain-resume-"
+    /// A fresh file for every launch.
+    ///
+    /// One stable file per session would be tidier, and that is how this started. What settled it
+    /// was a measurement: three launches of one identical path produced two runs, **and both ran
+    /// the third launch's command**, because the terminal did not read the file until after it had
+    /// been rewritten. That is a wrong-command bug, not just a lost click — clicking row A and then
+    /// row B could open B twice and A never.
+    ///
+    /// The delay that makes it possible is real and outside the app's control: a terminal may sit
+    /// on a permission dialog, or simply take seconds (measured 0.8 s for Terminal, 2.4–8.7 s for
+    /// Ghostty). A unique name per launch removes the whole class of problem for the price of a few
+    /// 450-byte files, which `removeStaleScripts()` sweeps within the hour.
+    ///
+    /// The session or folder stays in the name, so the file is recognisable on disk and the
+    /// terminal's window title says something useful.
+    static func scriptName(for session: SessionSummary) -> String {
+        "chatbrain-resume-\(sanitizedForFilename(session.id))-\(uniqueToken()).command"
+    }
+
+    static func newSessionScriptName(for path: String) -> String {
+        "chatbrain-new-\(sanitizedForFilename(path))-\(uniqueToken()).command"
+    }
+
+    private static func uniqueToken() -> String {
+        String(UUID().uuidString.prefix(8)).lowercased()
+    }
+
+    /// Covers both `chatbrain-resume-…` and `chatbrain-new-…`, so housekeeping does not have to
+    /// know how many kinds of script there are.
+    static let scriptPrefix = "chatbrain-"
 
     /// The session id is interpolated into the script unquoted (it is part of `resumeCommand`),
     /// so anything a shell could act on is refused outright.
@@ -140,11 +303,14 @@ struct TerminalLauncher {
             && !sessionId.hasPrefix("-")
     }
 
-    private static func sanitizedForFilename(_ id: String) -> String {
-        let allowed = id.map { character -> Character in
+    /// The **tail** is kept when the value is too long: for a path that is the distinctive part,
+    /// and for a UUID-shaped id nothing is dropped either way. Two values that still collide are
+    /// harmless — the file's contents are rewritten before it is opened.
+    private static func sanitizedForFilename(_ value: String) -> String {
+        let allowed = value.map { character -> Character in
             character.isASCII && (character.isLetter || character.isNumber) ? character : "-"
         }
-        return String(allowed.prefix(64))
+        return String(allowed.suffix(64))
     }
 
     // MARK: - Housekeeping

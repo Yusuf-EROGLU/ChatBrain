@@ -122,7 +122,13 @@ final class SessionStore {
         }
     }
 
-    /// The notice showing right now, and the row it belongs to.
+    /// What a notice belongs to. Almost always a row — the "new chat" button has none.
+    enum NoticeTarget: Equatable {
+        case session(String)
+        case newSession
+    }
+
+    /// The notice showing right now, and what it belongs to.
     ///
     /// Held in the store rather than in the row's `@State`: while a session is live the list
     /// refreshes about once a second, and `LazyVStack` recreates row views, which would drop the
@@ -130,7 +136,7 @@ final class SessionStore {
     ///
     /// One slot rather than one per kind: notices are messages about the last thing the user did,
     /// and only one thing was last. The newest replaces whatever was there.
-    private(set) var activeNotice: (sessionId: String, notice: RowNotice)?
+    private(set) var activeNotice: (target: NoticeTarget, notice: RowNotice)?
     private var noticeTask: Task<Void, Never>?
 
     private var watcher: FolderWatcher?
@@ -400,37 +406,103 @@ final class SessionStore {
             return false
         }
 
+        return launch(.session(sessionId)) { try terminal.launch(session) }
+    }
+
+    // MARK: - Starting a new session
+
+    /// Where the "new chat" button would start a session.
+    ///
+    /// `nil` when no project is selected — without a folder there is nothing to start a session
+    /// in, and picking one for the user would be a guess.
+    struct NewSessionTarget: Equatable {
+        let projectLabel: String
+        /// Folders carrying this label that exist right now, most recently used first.
+        ///
+        /// Normally one. `projectLabel` is the last path component, so two projects in different
+        /// parents can share it (`~/a/Core` and `~/b/Core`) — in that case the user picks.
+        let directories: [String]
+        /// A folder is recorded for this project but is no longer on disk.
+        let hasMissingDirectory: Bool
+
+        var isAvailable: Bool { !directories.isEmpty }
+    }
+
+    var newSessionTarget: NewSessionTarget? {
+        guard let projectFilter else { return nil }
+
+        // Newest session first, so the folder the user worked in most recently comes first.
+        let matching = allSessions
+            .filter { $0.projectLabel == projectFilter }
+            .sorted { $0.sortDate > $1.sortDate }
+
+        var seen: Set<String> = []
+        var existing: [String] = []
+        var missing = false
+        for path in matching.compactMap(\.projectPath) where seen.insert(path).inserted {
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
+                existing.append(path)
+            } else {
+                missing = true
+            }
+        }
+
+        return NewSessionTarget(
+            projectLabel: projectFilter,
+            directories: existing,
+            hasMissingDirectory: missing
+        )
+    }
+
+    /// Opens a terminal in the folder and starts a new Claude Code session there.
+    @discardableResult
+    func startNewSession(in directory: String) -> Bool {
+        launch(.newSession) { try terminal.launchNewSession(in: directory) }
+    }
+
+    /// Runs a launch and turns its outcome into a notice. Shared so a failure reads the same
+    /// wherever it came from.
+    private func launch(_ target: NoticeTarget, _ work: () throws -> Void) -> Bool {
         do {
-            try terminal.launch(session)
-            show(.openingInTerminal(app: terminal.appName), for: sessionId)
+            try work()
+            show(.openingInTerminal(app: terminal.appName), for: target)
             return true
         } catch let failure as TerminalLauncher.Failure {
-            show(.terminalLaunchFailed(reason: failure.message), for: sessionId)
+            show(.terminalLaunchFailed(reason: failure.message), for: target)
             return false
         } catch {
-            show(.terminalLaunchFailed(reason: error.localizedDescription), for: sessionId)
+            show(.terminalLaunchFailed(reason: error.localizedDescription), for: target)
             return false
         }
     }
 
-    // MARK: - Row notices
+    // MARK: - Notices
 
     /// The notice a row should show right now, if any.
     func notice(for sessionId: String) -> RowNotice? {
-        guard let activeNotice, activeNotice.sessionId == sessionId else { return nil }
+        notice(for: .session(sessionId))
+    }
+
+    func notice(for target: NoticeTarget) -> RowNotice? {
+        guard let activeNotice, activeNotice.target == target else { return nil }
         return activeNotice.notice
     }
 
-    /// Shows a notice on a row and schedules its removal.
     private func show(_ notice: RowNotice, for sessionId: String) {
-        activeNotice = (sessionId, notice)
+        show(notice, for: .session(sessionId))
+    }
+
+    /// Shows a notice and schedules its removal.
+    private func show(_ notice: RowNotice, for target: NoticeTarget) {
+        activeNotice = (target, notice)
         noticeTask?.cancel()
-        noticeTask = Task { [sessionId, notice] in
+        noticeTask = Task { [target, notice] in
             try? await Task.sleep(for: notice.duration)
             guard !Task.isCancelled else { return }
             // Only clear what this task put there: by now the user may have triggered another
             // notice, and its own timer owns it.
-            if self.activeNotice?.sessionId == sessionId, self.activeNotice?.notice == notice {
+            if self.activeNotice?.target == target, self.activeNotice?.notice == notice {
                 self.activeNotice = nil
             }
         }
@@ -442,8 +514,10 @@ final class SessionStore {
     }
 
     private func sessionId(showing notice: RowNotice) -> String? {
-        guard let activeNotice, activeNotice.notice == notice else { return nil }
-        return activeNotice.sessionId
+        guard let activeNotice, activeNotice.notice == notice,
+              case .session(let id) = activeNotice.target
+        else { return nil }
+        return id
     }
 
     // MARK: - Renaming

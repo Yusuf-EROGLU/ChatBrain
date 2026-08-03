@@ -22,6 +22,13 @@ line types instead of failing. A line you cannot understand must never take down
 lines" belong in a comment with the measurement behind them. This project's comments carry the
 numbers on purpose; keep that up.
 
+**Terminal behaviour is measured, not assumed.** `TerminalLauncher.programRouteTerminals` decides
+which terminals get the launch script as a program rather than as a document, and an entry there
+means someone watched that terminal do it. Ghostty is on the list because it asks
+"Allow Ghostty to execute…?" for a document, every time, with no setting to disable it — a fact that
+cost a long detour to find, because the resulting dialog looks exactly like a launch that silently
+failed. If you add a terminal, say in the comment what you saw.
+
 ## Before you open a pull request
 
 ```bash

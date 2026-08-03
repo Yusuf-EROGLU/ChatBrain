@@ -38,6 +38,8 @@ struct MenuBarView: View {
             case .list:
                 FilterBar()
                 Divider()
+                // Above the list rather than inside it, so scrolling never takes it away.
+                NewSessionBar()
                 listContent
             }
             Divider()
@@ -63,6 +65,87 @@ struct MenuBarView: View {
         case .loaded:
             SessionList { route = .detail(sessionId: $0.id) }
         }
+    }
+}
+
+// MARK: - Starting a new session
+
+/// "New chat in <project>", shown only while a project filter is active.
+///
+/// It needs a folder to start a session in, and the only moment the app knows which folder the
+/// user means is when they have picked one. Without a filter the list spans every project, so
+/// there would be nothing to pass to `cd`.
+private struct NewSessionBar: View {
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        if let target = store.newSessionTarget {
+            VStack(spacing: 0) {
+                content(for: target)
+                Divider()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(for target: SessionStore.NewSessionTarget) -> some View {
+        switch target.directories.count {
+        case 0:
+            // Still shown, disabled: silently hiding the button after a project was picked looks
+            // like a bug, whereas a greyed-out row with a reason is an answer.
+            label(for: target)
+                .foregroundStyle(.tertiary)
+                .help(target.hasMissingDirectory
+                      ? "This project's folder is no longer on disk, so a session can't be started in it."
+                      : "Chatbrain doesn't know this project's folder, so it can't start a session in it.")
+        case 1:
+            Button {
+                store.startNewSession(in: target.directories[0])
+            } label: {
+                label(for: target)
+            }
+            .buttonStyle(.plain)
+            .help("Runs: \(TerminalLauncher.newSessionCommand(in: target.directories[0]))")
+        default:
+            // Two projects can share a label when they sit in different parent folders, and
+            // guessing between them would eventually open the wrong one.
+            Menu {
+                ForEach(target.directories, id: \.self) { directory in
+                    Button(directory) { store.startNewSession(in: directory) }
+                }
+            } label: {
+                label(for: target, suffix: " (\(target.directories.count) folders)")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+        }
+    }
+
+    private func label(for target: SessionStore.NewSessionTarget, suffix: String = "") -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "plus.circle")
+                .font(.system(size: 11))
+            switch store.notice(for: .newSession) {
+            case .openingInTerminal(let app):
+                Text("Opening \(app)…")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.green)
+            case .terminalLaunchFailed(let reason):
+                Text(reason)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+            default:
+                Text("New chat in \(target.projectLabel)\(suffix)")
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
