@@ -98,7 +98,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**408 tests**, no network access, no writes outside temporary directories.
+**427 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -141,6 +141,37 @@ The dot on the leading edge of a row:
 `⋯ › Open details` shows the summary and its source, the prompt flow, metrics (prompt count,
 duration, Claude Code versions, git branch), and buttons for copying the resume command, opening a
 terminal, opening the project folder and revealing the transcript in Finder.
+
+### Keyboard
+
+| | |
+| --- | --- |
+| the search field is focused when the panel opens | typing is what it is opened for |
+| ↑ / ↓ | move through the list as currently filtered |
+| Return | copy the selected row's resume command |
+| ⌘Return | open the selected session in a terminal |
+| Esc | give up the selection, then (a second press) clear the filters |
+| ⌘Q | quit |
+
+Selection is held by **identifier, not index**: the list is rebuilt about once a second while a
+session is live, and an index would quietly point at a different row after every scan. It clamps at
+both ends rather than wrapping — in a list this long, wrapping loses your place. A row hidden by a
+filter change stops being the target, so Return never acts on something off screen.
+
+Escape does one thing per press. Clearing the selection and the filters together would make it
+impossible to drop the selection while keeping a filter. A rename in progress has its own Escape
+handler, and the innermost one wins, so it cancels the edit first.
+
+Every icon-only control carries an `accessibilityLabel`, and the ones with state carry an
+`accessibilityValue` — a tooltip is not a label, and there were 17 tooltips and no labels. Rows read
+as one element with the facts in order (title, project, running state, prompt count, favourite,
+renamed) rather than the tooltip text, whose click hints are useful once and noise on every row.
+
+> Honest limitation: the label **text** is unit-tested, but that the labels reach the accessibility
+> tree is not verified automatically. SwiftUI does not expose its controls through
+> `NSAccessibilityProtocol` in a hosted-but-unshown hierarchy, and a panel launched from a terminal
+> is not always granted activation, so `--paneltest` prints what it can see and says plainly that it
+> cannot assert. Checking it for real means turning VoiceOver on and walking the panel.
 
 ### Search and filters
 

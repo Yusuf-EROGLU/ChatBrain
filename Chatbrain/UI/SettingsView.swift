@@ -41,6 +41,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+            .accessibilityLabel("Back to the session list")
 
             Spacer()
 
@@ -72,6 +73,7 @@ struct SettingsView: View {
 
             HStack(spacing: 6) {
                 SecureField("sk-ant-…", text: $keyInput)
+                    .accessibilityLabel("Anthropic API key")
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 11.5))
                     .onSubmit(saveKey)
@@ -143,6 +145,8 @@ struct SettingsView: View {
             .labelsHidden()
             .pickerStyle(.radioGroup)
             .font(.system(size: 11.5))
+            // `labelsHidden()` hides it from the eye and from VoiceOver alike.
+            .accessibilityLabel("Summary model")
         }
     }
 

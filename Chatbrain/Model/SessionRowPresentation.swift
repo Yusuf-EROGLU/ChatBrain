@@ -11,6 +11,8 @@ struct SessionRowPresentation {
     let timeLabel: String
     let statusKind: StatusKind
     let tooltip: String
+    /// What a screen reader reads for the row — facts only, no click hints.
+    let accessibilityLabel: String
 
     enum StatusKind {
         /// A session running right now.
@@ -36,6 +38,7 @@ struct SessionRowPresentation {
         statusKind = Self.statusKind(for: session)
         subtitle = Self.subtitle(for: session, statusKind: statusKind)
         tooltip = Self.tooltip(for: session)
+        accessibilityLabel = Self.accessibilityLabel(for: session)
     }
 
     static func statusKind(for session: SessionSummary) -> StatusKind {
@@ -86,6 +89,34 @@ struct SessionRowPresentation {
     static let clickHint = "Click to copy the resume command"
     static let doubleClickHint = "Double-click to open the session in a terminal"
     static let menuHint = "⋯ for details and more"
+
+    /// What a screen reader says for the row.
+    ///
+    /// Separate from `tooltip` on purpose. The tooltip ends with the click hints, which a sighted
+    /// user reads once and then ignores; read aloud on every row they would bury the content. This
+    /// is the facts only, in the order they matter: what it is about, where, how much, and whether
+    /// it is running.
+    static func accessibilityLabel(for session: SessionSummary) -> String {
+        var parts = [session.displayTitle, session.projectLabel]
+
+        switch statusKind(for: session) {
+        case .liveBusy: parts.append("running, working")
+        case .liveIdle: parts.append("running")
+        case .archive: parts.append("archived, transcript deleted")
+        case .transcript: break
+        }
+
+        if session.promptCount > 0 {
+            parts.append(session.promptCount == 1 ? "1 prompt" : "\(session.promptCount) prompts")
+        }
+        if session.isPartialScan {
+            parts.append("prompt count is a lower bound")
+        }
+        if session.isFavorite { parts.append("favorite") }
+        if session.isRenamed { parts.append("renamed in Chatbrain") }
+
+        return parts.joined(separator: ", ")
+    }
 
     static func tooltip(for session: SessionSummary) -> String {
         var lines = [session.displayTitle]

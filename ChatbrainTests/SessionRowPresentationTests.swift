@@ -132,4 +132,65 @@ final class SessionRowPresentationTests: XCTestCase {
         let session = SessionFactory.make(projectPath: nil)
         XCTAssertFalse(present(session).tooltip.contains("/"))
     }
+    // MARK: - What a screen reader reads
+
+    /// The row's text is assembled from several views, so without one label it is read piece by
+    /// piece. This is deliberately **not** the tooltip: the tooltip ends with click hints, useful
+    /// once and noise on all 161 rows.
+    func testAccessibilityLabelStatesTheFactsNotTheClickHints() {
+        let session = SessionFactory.make(
+            projectLabel: "AcmeCore",
+            title: "Fix the flaky checkout test",
+            promptCount: 11
+        )
+        let label = SessionRowPresentation.accessibilityLabel(for: session)
+
+        XCTAssertTrue(label.contains("Fix the flaky checkout test"))
+        XCTAssertTrue(label.contains("AcmeCore"))
+        XCTAssertTrue(label.contains("11 prompts"))
+        XCTAssertFalse(label.contains("Click"), "click hints belong in the tooltip, not read aloud")
+        XCTAssertFalse(label.contains("⋯"))
+    }
+
+    func testAccessibilityLabelNamesTheRunningState() {
+        let busy = SessionFactory.make(live: SessionFactory.live(busy: true))
+        XCTAssertTrue(SessionRowPresentation.accessibilityLabel(for: busy).contains("running, working"))
+
+        let idle = SessionFactory.make(live: SessionFactory.live(busy: false))
+        let idleLabel = SessionRowPresentation.accessibilityLabel(for: idle)
+        XCTAssertTrue(idleLabel.contains("running"))
+        XCTAssertFalse(idleLabel.contains("working"))
+    }
+
+    /// An archived session has no transcript, and a screen reader user has no dot to look at.
+    func testAccessibilityLabelExplainsAnArchivedSession() {
+        let archive = SessionFactory.archive(endedAt: Date())
+        XCTAssertTrue(SessionRowPresentation.accessibilityLabel(for: archive)
+            .contains("archived, transcript deleted"))
+    }
+
+    func testAccessibilityLabelMentionsFavouriteAndRenamed() {
+        var session = SessionFactory.make(isFavorite: true)
+        session.applyCustomName("My name for it")
+        let label = SessionRowPresentation.accessibilityLabel(for: session)
+
+        XCTAssertTrue(label.hasPrefix("My name for it"), "the shown name comes first")
+        XCTAssertTrue(label.contains("favorite"))
+        XCTAssertTrue(label.contains("renamed in Chatbrain"))
+    }
+
+    /// A partial scan means the count is a lower bound, which the eye reads from the tooltip and a
+    /// screen reader would otherwise never learn.
+    func testAccessibilityLabelFlagsAPartialScan() {
+        var session = SessionFactory.make(promptCount: 12)
+        session.isPartialScan = true
+        XCTAssertTrue(SessionRowPresentation.accessibilityLabel(for: session)
+            .contains("lower bound"))
+    }
+
+    func testAccessibilityLabelOmitsAnEmptyPromptCount() {
+        let session = SessionFactory.make(promptCount: 0)
+        XCTAssertFalse(SessionRowPresentation.accessibilityLabel(for: session).contains("0 prompts"))
+    }
+
 }

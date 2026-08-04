@@ -47,6 +47,43 @@ struct MenuBarView: View {
         }
         .frame(width: panelWidth, height: panelHeight)
         .task { store.loadIfNeeded() }
+        // Keyboard handling sits on the root so it works wherever focus happens to be inside the
+        // panel. It applies to the list only: in the detail and settings screens there is no row to
+        // move through, and stealing the arrow keys there would break scrolling.
+        .onMoveCommand { direction in
+            guard route == .list else { return }
+            switch direction {
+            case .up: store.moveSelection(by: -1)
+            case .down: store.moveSelection(by: 1)
+            default: break
+            }
+        }
+        // `RenameField` has its own `onExitCommand`, and the innermost one wins, so Escape cancels
+        // a rename in progress before it ever reaches this.
+        .onExitCommand {
+            guard route == .list else { return }
+            store.escape()
+        }
+        .background {
+            // Buttons rather than `keyboardShortcut` on the list itself: a shortcut needs a control
+            // to hang from, and these must work without the list holding focus. Hidden, zero-size,
+            // and disabled when nothing is selected so the keys stay inert.
+            Group {
+                Button("") {
+                    if let id = store.selectedSession?.id { store.copyResumeCommand(for: id) }
+                }
+                .keyboardShortcut(.return, modifiers: [])
+
+                Button("") {
+                    if let id = store.selectedSession?.id { store.openInTerminal(for: id) }
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+            }
+            .disabled(route != .list || store.selectedSession == nil)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder
@@ -146,6 +183,15 @@ private struct NewSessionBar: View {
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(target.isAvailable
+                            ? "New chat in \(target.projectLabel)"
+                            : "New chat unavailable for \(target.projectLabel)")
+        .accessibilityHint(target.isAvailable
+                           ? "Opens a terminal in the project folder and starts a session"
+                           : (target.hasMissingDirectory
+                              ? "The project folder is no longer on disk"
+                              : "Chatbrain does not know this project's folder"))
     }
 }
 
@@ -183,8 +229,10 @@ private struct SessionList: View {
                                     onBeginRename: { store.beginRename(session.id) },
                                     onResetName: { store.resetName(for: session.id) },
                                     notice: store.notice(for: session.id),
-                                    isRenaming: store.isRenaming(session.id)
+                                    isRenaming: store.isRenaming(session.id),
+                                    isSelected: store.selectedSessionId == session.id
                                 )
+                                .id(session.id)
                             }
                         } header: {
                             GroupHeader(title: group.title, count: group.sessions.count)
@@ -259,6 +307,7 @@ private struct GroupHeader: View {
 
 private struct FilterBar: View {
     @Environment(SessionStore.self) private var store
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -266,12 +315,20 @@ private struct FilterBar: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
                 TextField("Search sessions", text: Binding(
                     get: { store.searchText },
                     set: { store.setSearchText($0) }
                 ))
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
+                .focused($isSearchFocused)
+                .accessibilityLabel("Search sessions")
+                // Typing is what the panel is opened for most often, so the caret starts here.
+                .onAppear { isSearchFocused = true }
+                // A filter change can hide the selected row; the keyboard must not act on a row
+                // that is no longer on screen.
+                .onChange(of: store.searchText) { _, _ in store.clearSelectionIfHidden() }
                 if !store.searchText.isEmpty {
                     Button {
                         store.setSearchText("")
@@ -281,6 +338,7 @@ private struct FilterBar: View {
                             .foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Clear the search")
                 }
             }
             .padding(.horizontal, 7)
@@ -329,6 +387,8 @@ private struct LiveFilterToggle: View {
             .help(store.showLiveOnly
                   ? "Show all sessions"
                   : (count == 1 ? "Show the running session only" : "Show the \(count) running sessions only"))
+            .accessibilityLabel("Show running sessions only")
+            .accessibilityValue(store.showLiveOnly ? "on, \(count) running" : "off, \(count) running")
         }
     }
 }
@@ -360,6 +420,10 @@ private struct FavoritesFilterToggle: View {
         }
         .buttonStyle(.plain)
         .help(store.showFavoritesOnly ? "Show all sessions" : "Show favorites only")
+        .accessibilityLabel("Show favorites only")
+        .accessibilityValue(store.showFavoritesOnly
+                            ? "on, \(store.favoriteSessions.count) favorites"
+                            : "off, \(store.favoriteSessions.count) favorites")
     }
 }
 
@@ -398,6 +462,8 @@ private struct ProjectFilterMenu: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .frame(maxWidth: 150)
+        .accessibilityLabel("Filter by project")
+        .accessibilityValue(store.projectFilter ?? "all projects")
     }
 }
 
@@ -413,6 +479,7 @@ private struct FooterBar: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
+                .accessibilityLabel(statusText.isEmpty ? "Loading" : statusText)
 
             // Only present when something is actually wrong, so the normal footer is unchanged.
             // It leads to Settings rather than explaining itself here: the consequence takes a
@@ -426,6 +493,8 @@ private struct FooterBar: View {
                 }
                 .buttonStyle(.plain)
                 .help("\(warning.cause) Click for details.")
+                .accessibilityLabel("Warning: \(warning.summary). \(warning.consequence)")
+                .accessibilityHint("Opens Settings")
             }
 
             Spacer()
@@ -438,6 +507,7 @@ private struct FooterBar: View {
             }
             .buttonStyle(.plain)
             .help("Refresh")
+            .accessibilityLabel("Refresh the session list")
 
             Button(action: onOpenSettings) {
                 Image(systemName: "gearshape")
@@ -445,6 +515,7 @@ private struct FooterBar: View {
             }
             .buttonStyle(.plain)
             .help("Settings")
+            .accessibilityLabel("Settings")
 
             Button {
                 NSApplication.shared.terminate(nil)
@@ -455,6 +526,7 @@ private struct FooterBar: View {
             .buttonStyle(.plain)
             .help("Quit Chatbrain")
             .keyboardShortcut("q")
+            .accessibilityLabel("Quit Chatbrain")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)

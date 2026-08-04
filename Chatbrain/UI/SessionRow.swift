@@ -27,6 +27,8 @@ struct SessionListItem: View {
     let notice: SessionStore.RowNotice?
     /// This row is being renamed; it shows a text field instead of the title.
     let isRenaming: Bool
+    /// The keyboard is on this row.
+    let isSelected: Bool
 
     @State private var isHovering = false
 
@@ -44,6 +46,12 @@ struct SessionListItem: View {
                     SessionRow(session: session, timeLabel: timeLabel, notice: notice)
                 }
                 .buttonStyle(.plain)
+                // The row's own text is assembled from several views, so it would otherwise be
+                // read piece by piece. `accessibilityLabel` omits the click hints the tooltip
+                // carries — useful once, noise on every row.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(SessionRowPresentation.accessibilityLabel(for: session))
+                .accessibilityHint("Copies the resume command. Double-tap twice to open a terminal.")
 
                 FavoriteStar(
                     isFavorite: session.isFavorite,
@@ -66,7 +74,14 @@ struct SessionListItem: View {
         .padding(.trailing, 4)
         .background(
             RoundedRectangle(cornerRadius: 6)
-                .fill(isHovering ? Color.primary.opacity(0.07) : .clear)
+                .fill(isSelected ? Color.accentColor.opacity(0.18)
+                      : (isHovering ? Color.primary.opacity(0.07) : .clear))
+        )
+        // The keyboard selection needs a mark the mouse hover cannot be confused with, otherwise
+        // there is no way to tell where Return would land.
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Color.accentColor.opacity(isSelected ? 0.55 : 0), lineWidth: 1)
         )
         .onHover { isHovering = $0 }
     }
@@ -93,6 +108,8 @@ struct FavoriteStar: View {
         .buttonStyle(.plain)
         .opacity(isFavorite || isRowHovered ? 1 : 0)
         .help(isFavorite ? "Remove from favorites" : "Add to favorites")
+        .accessibilityLabel("Favorite")
+        .accessibilityValue(isFavorite ? "on" : "off")
     }
 }
 
@@ -163,6 +180,7 @@ struct RowActionsMenu: View {
         .fixedSize()
         .opacity(isRowHovered ? 1 : 0)
         .help("More actions")
+        .accessibilityLabel("More actions for \(session.displayTitle)")
     }
 }
 

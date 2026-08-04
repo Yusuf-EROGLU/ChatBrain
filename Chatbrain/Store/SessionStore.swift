@@ -404,6 +404,55 @@ final class SessionStore {
         SessionGrouper().group(filteredSessions)
     }
 
+    // MARK: - Keyboard selection
+
+    /// The row the keyboard is on, by identifier.
+    ///
+    /// Held by id rather than by index because the list is rebuilt about once a second while a
+    /// session is live, and an index would silently point at a different row after every scan.
+    private(set) var selectedSessionId: String?
+
+    var selectedSession: SessionSummary? {
+        guard let selectedSessionId else { return nil }
+        return filteredSessions.first { $0.id == selectedSessionId }
+    }
+
+    /// Moves the selection by `offset` through the list as it is currently filtered.
+    ///
+    /// With nothing selected, the first press selects an end rather than jumping into the middle:
+    /// down starts at the top, up starts at the bottom. Selection clamps instead of wrapping —
+    /// wrapping in a list this long loses the user's place.
+    func moveSelection(by offset: Int) {
+        let sessions = filteredSessions
+        guard !sessions.isEmpty else {
+            selectedSessionId = nil
+            return
+        }
+
+        guard let current = selectedSessionId,
+              let index = sessions.firstIndex(where: { $0.id == current })
+        else {
+            selectedSessionId = offset >= 0 ? sessions.first?.id : sessions.last?.id
+            return
+        }
+
+        let next = min(max(index + offset, 0), sessions.count - 1)
+        selectedSessionId = sessions[next].id
+    }
+
+    func select(_ sessionId: String?) {
+        selectedSessionId = sessionId
+    }
+
+    /// Drops a selection that the current filter no longer contains, so the keyboard never acts on
+    /// a row that is not on screen.
+    func clearSelectionIfHidden() {
+        guard let selectedSessionId else { return }
+        if !filteredSessions.contains(where: { $0.id == selectedSessionId }) {
+            self.selectedSessionId = nil
+        }
+    }
+
     /// Projects for the filter menu — the one with the most sessions first.
     var projectOptions: [ProjectFilterOption] {
         Dictionary(grouping: allSessions, by: \.projectLabel)
@@ -426,6 +475,20 @@ final class SessionStore {
         projectFilter = nil
         showFavoritesOnly = false
         showLiveOnly = false
+    }
+
+    /// Is there anything for Escape to clear? Used so Escape only acts when it would do something.
+    var canClearFilters: Bool { hasActiveFilter || selectedSessionId != nil }
+
+    /// What Escape does, in one place so the order is explicit: give up the keyboard selection
+    /// first, and only clear the filters once nothing is selected. Two presses, two effects —
+    /// clearing both at once makes it impossible to keep a filter and drop the selection.
+    func escape() {
+        if selectedSessionId != nil {
+            selectedSessionId = nil
+        } else {
+            clearFilters()
+        }
     }
 
     var favoriteSessions: [SessionSummary] {

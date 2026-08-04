@@ -32,6 +32,7 @@ struct SessionDetailView: View {
                 Button(action: onBack) {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
+                            .accessibilityHidden(true)
                             .font(.system(size: 10, weight: .semibold))
                         Text("Back")
                             .font(.system(size: 11))
@@ -51,6 +52,7 @@ struct SessionDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Rename this session")
+                .accessibilityLabel("Rename this session")
                 .padding(.trailing, 2)
 
                 if session.isRenamed {
@@ -63,6 +65,7 @@ struct SessionDetailView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Reset to the original name")
+                    .accessibilityLabel("Reset to the original name")
                     .padding(.trailing, 2)
                 }
 
@@ -75,12 +78,16 @@ struct SessionDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .help(session.isFavorite ? "Remove from favorites" : "Add to favorites")
+                .accessibilityLabel("Favorite")
+                .accessibilityValue(session.isFavorite ? "on" : "off")
                 .padding(.trailing, 2)
 
                 SessionStatusDot(kind: SessionRowPresentation.statusKind(for: session))
+                    .accessibilityHidden(true)
                 Text(statusLabel)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
+                    .accessibilityLabel("Status: \(statusLabel)")
             }
 
             if store.isRenaming(session.id) {

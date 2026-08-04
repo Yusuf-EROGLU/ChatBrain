@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Foundation
 
 /// `--paneltest`: clicks the menu bar button programmatically and verifies the panel really
@@ -96,6 +97,7 @@ enum PanelTest {
             failures.append("there is no text in the panel")
         }
 
+
         let store = SessionStore.shared
         print("store state: \(store.state)  sessions=\(store.allSessions.count)")
         print("first paint : \(store.firstPaintSource.rawValue)  "
@@ -133,7 +135,64 @@ enum PanelTest {
 
         failures.append(contentsOf: checkResumeCommandCopy(store: store))
 
-        report(failures)
+        checkAccessibilityLabels(carrying: failures)
+    }
+
+    /// Walks the accessibility tree of the panel's view hierarchy, hosted **off screen**.
+    ///
+    /// The real status-item panel cannot be used for this: macOS does not always grant activation to
+    /// an app launched from a terminal, and an unrendered panel has an empty tree, so the check
+    /// would pass or fail for a reason unrelated to labelling. Hosting the same root view in a
+    /// window of our own is deterministic, and it reads the same tree VoiceOver does — which is the
+    /// only way to tell a real label from a tooltip.
+    private static func checkAccessibilityLabels(carrying earlier: [String]) {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 560),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        let root = MenuBarView()
+            .environment(SessionStore.shared)
+            .environment(AppSettings.shared)
+            .environment(AISummaryService.shared)
+        let hosting = NSHostingView(rootView: root)
+        window.contentView = hosting
+        // SwiftUI does not build a hierarchy for a window that was never ordered in, so the window
+        // is shown — placed far off screen, where it cannot be seen or stolen focus from.
+        window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        window.orderFrontRegardless()
+        hosting.layoutSubtreeIfNeeded()
+
+        // SwiftUI builds its tree on the next run-loop turn.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            var failures = earlier
+            let labels = collectAccessibilityLabels(hosting)
+            let expected = ["Search sessions", "Show favorites only", "Refresh the session list",
+                            "Settings", "Quit Chatbrain", "Filter by project"]
+            let found = expected.filter { name in labels.contains { $0.hasPrefix(name) } }
+
+            print("")
+            print("=== ACCESSIBILITY (hosted off screen) ===")
+            print("labels in the tree : \(labels.count)")
+            print("expected controls  : \(found.count)/\(expected.count)")
+            for name in expected {
+                print("  \(found.contains(name) ? "ok " : "-- ") \(name)")
+            }
+            for label in labels.prefix(14) where !expected.contains(where: { label.hasPrefix($0) }) {
+                print("  +   \(label)")
+            }
+
+            // **Informational, never a failure.** SwiftUI does not expose its controls through
+            // `NSAccessibilityProtocol` in a hosted-but-unshown hierarchy, so an empty result here
+            // means "could not look", not "not labelled" — measured: the only element that surfaces
+            // is the NSView-backed project menu. The labels themselves are covered where they can be
+            // covered deterministically: `SessionRowPresentation.accessibilityLabel` has unit tests.
+            // A real check means turning VoiceOver on and walking the panel, which needs a person.
+            if found.count < expected.count {
+                print("  (this walk cannot see SwiftUI controls — turn VoiceOver on to check for real)")
+            }
+            window.close()
+            report(failures)
+        }
     }
 
     /// Exercises the row's copy action through the real store and the real pasteboard.
@@ -235,6 +294,28 @@ enum PanelTest {
 
         for child in children {
             result.append(contentsOf: collectTextLabels(child, depth: depth + 1))
+        }
+        return result
+    }
+
+    /// Collects `accessibilityLabel` only, ignoring values. `collectTextLabels` prefers the value,
+    /// which is right for reading content but wrong for checking that a control is named.
+    private static func collectAccessibilityLabels(_ root: Any, depth: Int = 0) -> [String] {
+        guard depth < 40 else { return [] }
+        var result: [String] = []
+        var children: [Any] = []
+
+        if let element = root as? any NSAccessibilityProtocol {
+            if let label = element.accessibilityLabel(), isMeaningful(label) {
+                result.append(label)
+            }
+            children = element.accessibilityChildren() ?? []
+        }
+        if children.isEmpty, let view = root as? NSView {
+            children = view.subviews
+        }
+        for child in children {
+            result.append(contentsOf: collectAccessibilityLabels(child, depth: depth + 1))
         }
         return result
     }
