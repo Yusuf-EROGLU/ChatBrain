@@ -624,8 +624,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) for what the 
 CI runs on every push and pull request: Debug and Release builds, the test suite, the `--hardening`
 diagnostic, and a check that the warning count stays at zero. The other diagnostics need a menu bar
 item, a window server or a real `~/.claude`, none of which a runner has — so they stay a local step,
-and the PR template lists which one to run for which kind of change. In short: no dependencies, never write to `~/.claude`, parse
-defensively per field, measure before you claim, and both Debug **and** Release must build.
+and the PR template lists which one to run for which kind of change.
+
+In short: no dependencies, never write to `~/.claude`, parse defensively per field, measure before
+you claim, and both Debug **and** Release must build.
 
 ## License
 
