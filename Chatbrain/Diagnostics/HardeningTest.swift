@@ -111,6 +111,36 @@ enum HardeningTest {
             failures.append("one huge line broke parsing")
         }
 
+        // The head+tail path against a line longer than its window, at both ends. This used to
+        // return nothing at all — no newline in the window meant no complete line — so the head
+        // lost the `cwd` and the first prompt and the tail lost the title, in silence. Exercised on
+        // a real transcript with a small window, which is the same shape as a huge pasted prompt in
+        // a file big enough to take this path.
+        let padded = "{\"type\":\"user\",\"promptSource\":\"typed\",\"uuid\":\"pad-1\","
+            + "\"message\":{\"role\":\"user\",\"content\":\""
+            + String(repeating: "y", count: 60_000) + "\"}}"
+
+        for (name, text) in [
+            ("over-long first line", padded + "\n" + original),
+            ("over-long last line", original + "\n" + padded),
+        ] {
+            let url = workDirectory.appendingPathComponent("window-\(name.hashValue).jsonl")
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+            defer { try? FileManager.default.removeItem(at: url) }
+
+            // A window far smaller than the padded line, so it cannot contain a boundary.
+            guard let parsed = try? TranscriptParser.quickScan(url: url, headBytes: 2_048, tailBytes: 2_048) else {
+                failures.append("\(name): the head+tail read threw")
+                continue
+            }
+            print("  \(pad(name)) → \(parsed.humanPrompts.count) prompts"
+                  + ", title \(parsed.customTitle ?? parsed.aiTitle ?? "—")"
+                  + ", cwd \(parsed.cwd == nil ? "LOST" : "kept")")
+            if parsed.humanPrompts.isEmpty && parsed.cwd == nil {
+                failures.append("\(name): the window returned nothing usable")
+            }
+        }
+
         // A file with no read permission: the error must be caught and reported, not crash.
         let unreadable = workDirectory.appendingPathComponent("unreadable.jsonl")
         try? original.write(to: unreadable, atomically: true, encoding: .utf8)

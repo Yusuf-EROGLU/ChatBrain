@@ -59,12 +59,18 @@ struct TranscriptParser {
     static let tailBytes = 128 * 1024
 
     /// Picks the appropriate path based on file size.
+    ///
+    /// `sizeLimit` is a parameter rather than only a constant so the head+tail path can be tested
+    /// without a 32 MB fixture. It had never run on real data — the largest transcript measured is
+    /// under 10 MB — so the branch that decides how most of a huge file is skipped was, in effect,
+    /// only reachable in production.
     static func parseAdaptively(
         url: URL,
-        options: TranscriptParseOptions = .indexing
+        options: TranscriptParseOptions = .indexing,
+        sizeLimit: Int64 = TranscriptParser.fullScanSizeLimit
     ) throws -> ParsedTranscript {
         let size = fileSize(of: url)
-        return size > fullScanSizeLimit
+        return size > sizeLimit
             ? try quickScan(url: url, options: options)
             : try parse(url: url, options: options)
     }
