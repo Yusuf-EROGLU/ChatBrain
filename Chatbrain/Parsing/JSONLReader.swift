@@ -35,6 +35,11 @@ enum JSONLReader {
             defer { lineStart = lineEnd < data.endIndex ? data.index(after: lineEnd) : data.endIndex }
 
             let length = data.distance(from: lineStart, to: lineEnd)
+            // `length > 1` is an optimisation, not a rule: a zero- or one-byte line cannot be a
+            // JSON object, so `JSONSerialization` rejects it a few lines below anyway. Removing it
+            // changes no behaviour, which a mutation round confirmed — stated here so nobody writes
+            // a test pinning a guarantee it does not provide. `maxLineBytes` **is** a rule: without
+            // it a single huge tool-output line would be copied into memory.
             guard length > 1, length <= maxLineBytes else { continue }
 
             // The slice is copied: JSONSerialization does not work reliably with Data slices

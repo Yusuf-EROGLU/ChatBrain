@@ -87,9 +87,35 @@ final class PromptFilterTests: XCTestCase {
     }
 
     /// All 7 examples with `promptSource: "system"` were task-notification bodies.
+    ///
+    /// Note what this does **not** prove: the content prefix alone rejects it, so it passes whether
+    /// or not `promptSource` is consulted. That rule is covered by the next test.
     func testTaskNotificationRejected() {
         var raw = TranscriptFixture.typedPrompt("<task-notification>\n<task-id>b2pstpmkn</task-id>\n</task-notification>")
         raw["promptSource"] = "system"
+        XCTAssertNil(PromptFilter.humanPrompt(from: line(raw)))
+    }
+
+    /// `promptSource == "system"` must reject on its own, with content nothing else objects to.
+    ///
+    /// A mutation round found this gap: disabling the `promptSource` check broke no test, because
+    /// the only test that set the field also used content the prefix rule rejects. The comments call
+    /// `promptSource` "the strongest signal", so it needs a test that can actually fail.
+    func testSystemPromptSourceRejectedOnItsOwn() {
+        var raw = TranscriptFixture.typedPrompt("please refactor the installer")
+        raw["promptSource"] = "system"
+        XCTAssertNil(PromptFilter.humanPrompt(from: line(raw)),
+                     "a system-sourced line is not something the user typed")
+
+        // The same content with an accepted source is a prompt, so the content is not the reason.
+        raw["promptSource"] = "typed"
+        XCTAssertEqual(PromptFilter.humanPrompt(from: line(raw)), "please refactor the installer")
+    }
+
+    /// An unknown future value is rejected too: the accepted set is a whitelist, not a blacklist.
+    func testUnknownPromptSourceRejected() {
+        var raw = TranscriptFixture.typedPrompt("please refactor the installer")
+        raw["promptSource"] = "some-future-source"
         XCTAssertNil(PromptFilter.humanPrompt(from: line(raw)))
     }
 

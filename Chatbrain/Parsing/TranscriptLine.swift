@@ -25,14 +25,13 @@ struct TranscriptLine {
     var uuid: String? { raw["uuid"] as? String }
     var parentUuid: String? { raw["parentUuid"] as? String }
 
-    /// Session identifier — **only the camelCase one** is read.
-    ///
-    /// A line may also carry `session_id` (snake_case), but that field holds the
-    /// **inherited, older** session from a resume/fork chain. Measured example:
-    /// inside `2f6b91d4.jsonl`, `session_id` takes two different values (`5b74c0f2…` and
-    /// `8e30c7a5…`), neither of which is the file's own identity. The filename is the source
-    /// of truth; this field is only used for confirmation.
-    var sessionId: String? { raw["sessionId"] as? String }
+    // A `sessionId` accessor used to live here, with a long comment about the `session_id`
+    // (snake_case) trap. It was removed because **nothing read it**: identity comes from the
+    // filename in `TranscriptParser`, so neither in-line field is consulted at all. An unused
+    // accessor made it look as though the trap were handled by reading the right field, when it is
+    // really avoided by reading neither. The measurement now lives where identity is decided.
+    // Found by a mutation round: pointing this accessor at `session_id` broke no test, because no
+    // code path reached it.
 
     // MARK: - Flags
 

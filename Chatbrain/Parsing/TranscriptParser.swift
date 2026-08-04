@@ -124,6 +124,14 @@ struct TranscriptParser {
         init(url: URL, options: TranscriptParseOptions) {
             self.url = url
             self.options = options
+            // **Identity is the filename; neither in-line field is consulted.**
+            //
+            // A line carries `sessionId` (camelCase) and may also carry `session_id` (snake_case).
+            // The snake_case one holds the **inherited, older** session from a resume or fork
+            // chain: measured, one file contained two different `session_id` values, neither of
+            // which was that file's own identity. Rather than pick the right field, the parser
+            // reads neither — the name of the file it was handed cannot be inherited from
+            // anything. `testSessionIdComesFromFilenameNotSnakeCaseField` holds this down.
             let sessionId = url.deletingPathExtension().lastPathComponent
             let projectDirectory = url.deletingLastPathComponent().lastPathComponent
             result = ParsedTranscript(

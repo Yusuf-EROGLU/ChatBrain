@@ -14,18 +14,25 @@ final class TranscriptParserTests: XCTestCase {
 
     // MARK: - Identity
 
-    /// The in-line `session_id` (snake_case) carries the **inherited, older** session from a
-    /// resume chain; identity must come from the filename.
+    /// Identity is the filename, and **neither** in-line field is consulted.
+    ///
+    /// `session_id` (snake_case) carries the inherited, older session from a resume chain, but the
+    /// camelCase `sessionId` is not trusted either: both are made to disagree with the filename
+    /// here, so this fails if the parser starts reading either one. The earlier version set the
+    /// camelCase field to the *same* value as the filename, so it could not tell the two apart —
+    /// a mutation round caught that.
     func testSessionIdComesFromFilenameNotSnakeCaseField() throws {
+        let filenameId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
         var prompt = TranscriptFixture.typedPrompt("a prompt")
         prompt["session_id"] = "00000000-0000-0000-0000-000000000000" // inherited, misleading
-        prompt["sessionId"] = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        prompt["sessionId"] = "11111111-1111-1111-1111-111111111111" // also not the filename
 
-        let url = try fixture.write(sessionId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", lines: [prompt])
+        let url = try fixture.write(sessionId: filenameId, lines: [prompt])
         let parsed = try TranscriptParser.parse(url: url)
 
-        XCTAssertEqual(parsed.sessionId, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        XCTAssertEqual(parsed.sessionId, filenameId)
         XCTAssertNotEqual(parsed.sessionId, "00000000-0000-0000-0000-000000000000")
+        XCTAssertNotEqual(parsed.sessionId, "11111111-1111-1111-1111-111111111111")
     }
 
     // MARK: - Time
