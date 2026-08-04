@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One run per branch: a second push cancels the first rather than queueing behind it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    # macOS 15 for Xcode 16+, which this project needs: project.pbxproj uses objectVersion 77
+    # and PBXFileSystemSynchronizedRootGroup.
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      # Debug and Release are both built on purpose. Release has broken twice in this project
+      # without anyone noticing, both times because a diagnostic mode relied on a hook that was
+      # behind `#if DEBUG`. Only building Debug hides that.
+      - name: Build (Debug)
+        run: |
+          xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain \
+                     -configuration Debug -derivedDataPath build \
+                     build | xcbeautify || xcodebuild -project Chatbrain.xcodeproj \
+                     -scheme Chatbrain -configuration Debug -derivedDataPath build build
+
+      - name: Build (Release)
+        run: |
+          xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain \
+                     -configuration Release build
+
+      - name: Test
+        run: |
+          xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain \
+                     -configuration Debug -derivedDataPath build test
+
+      # The remaining diagnostics need a menu bar item, a window server and a real ~/.claude, none
+      # of which a runner has. RealDataIntegrationTests already skips itself without ~/.claude, and
+      # KeychainStoreTests skips if the runner has no usable keychain — so `test` above is the whole
+      # of what CI can honestly check. --hardening is the exception: it builds its own fixtures.
+      - name: Hardening diagnostic
+        run: |
+          build/Build/Products/Debug/Chatbrain.app/Contents/MacOS/Chatbrain --hardening
+
+      - name: Warnings must stay at zero
+        run: |
+          xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain \
+                     -configuration Debug clean build 2>&1 \
+            | grep -E "warning:" | grep -v "AppIntents\|Metadata extraction" > warnings.txt || true
+          if [ -s warnings.txt ]; then
+            echo "New warnings:"; cat warnings.txt; exit 1
+          fi
+          echo "No warnings."

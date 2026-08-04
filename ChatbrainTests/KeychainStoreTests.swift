@@ -7,7 +7,16 @@ final class KeychainStoreTests: XCTestCase {
     private let service = "com.yusuf.chatbrain.tests"
     private let account = "test-key"
 
-    override func setUp() {
+    /// A CI runner may have no usable login keychain, in which case every one of these fails for a
+    /// reason that has nothing to do with the code. Probed once: if a write cannot be made at all,
+    /// the whole class skips rather than reporting a false failure.
+    override func setUpWithError() throws {
+        do {
+            try KeychainStore.save("probe", service: service, account: "availability-probe")
+            try? KeychainStore.delete(service: service, account: "availability-probe")
+        } catch {
+            throw XCTSkip("no usable keychain in this environment: \(error.localizedDescription)")
+        }
         try? KeychainStore.delete(service: service, account: account)
     }
 
