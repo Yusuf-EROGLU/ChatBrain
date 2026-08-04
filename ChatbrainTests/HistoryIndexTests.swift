@@ -75,7 +75,7 @@ final class HistoryIndexTests: XCTestCase {
         XCTAssertEqual(session.prompts.last?.timestamp.timeIntervalSince1970 ?? 0, 1000, accuracy: 0.001)
     }
 
-    /// Sessions containing only slash commands must not be listed — 540 of the 688 sessions on
+    /// Sessions containing only slash commands must not be listed — measured July 2026, 540 of 688 on
     /// this machine are like that (474 of them from an automated probe calling `/usage`).
     func testSessionsWithoutSubstantivePromptsAreDropped() throws {
         let url = try write([
@@ -125,7 +125,7 @@ final class HistoryIndexTests: XCTestCase {
 
     // MARK: - Reading a single session
 
-    /// The detail view reads only the session it is after, rather than grouping all 688.
+    /// The detail view reads only the session it is after, rather than grouping the whole file.
     func testLoadSessionReadsOnlyRequestedSession() throws {
         let url = try write([
             entry(session: "a", display: "a oturumu sorusu", millis: 1_000_000),

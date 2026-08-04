@@ -2,7 +2,7 @@ import Foundation
 
 /// Reads JSONL files line by line.
 ///
-/// The file is opened memory-mapped, so even a 6.7 MB transcript is not copied into RAM.
+/// The file is opened memory-mapped, so even a 9.7 MB transcript is not copied into RAM.
 /// Malformed or excessively long lines are skipped silently: one bad line must not cost us
 /// the whole file.
 enum JSONLReader {
@@ -57,7 +57,7 @@ enum JSONLReader {
 
 /// Helper for reading only the head or the tail of a file.
 ///
-/// Measured during exploration: in the largest transcript (6.7 MB) the last 40 lines are
+/// Measured: in the largest transcript on this machine (9.7 MB) the last 40 lines are
 /// under 110 KB, and the `ai-title` / `custom-title` / `last-prompt` lines are **always**
 /// within the last ~20 lines. So getting the title out of a very large file does not require
 /// scanning all of it.

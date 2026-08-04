@@ -8,7 +8,7 @@ struct HistoryPrompt {
 
 /// A session recovered from `~/.claude/history.jsonl` whose transcript is no longer on disk.
 ///
-/// This file is the app's long-term index: on this machine it holds 2,125 lines across 688
+/// This file is the app's long-term index: measured July 2026 it held 2,125 lines across 688
 /// sessions, while only 9 sessions still have a `.jsonl` under `projects/`. In other words it
 /// is the only record of 98% of the history. Fields: `display`, `pastedContents`,
 /// `timestamp` (**epoch milliseconds**, not ISO), `project` (**absolute path**), `sessionId`.
@@ -58,7 +58,7 @@ enum HistoryIndex {
 
     /// Reads the history entries of a single session.
     ///
-    /// For the detail view: instead of grouping all 688 sessions, it collects only the prompts
+    /// For the detail view: instead of grouping every session in the file, it collects only the prompts
     /// of the session being looked for.
     static func loadSession(_ sessionId: String, url: URL) -> HistorySession? {
         var session: HistorySession?

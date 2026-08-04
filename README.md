@@ -25,7 +25,7 @@ you explicitly ask for an AI summary.
 │  ○   Postgres index for the search query                10:21   │
 │      api-gateway · archived · 4 prompts                         │
 ├────────────────────────────────────────────────────────────────┤
-│ 149 sessions · 2 live · 58 ms (9 cached)            ⟳  ⚙  ⏻   │
+│ 161 sessions · 3 live · 82 ms (21 cached)           ⟳  ⚙  ⏻   │
 └────────────────────────────────────────────────────────────────┘
 ```
 
@@ -37,8 +37,10 @@ Claude Code writes every session to disk, but there is no way to look at those r
 a terminal. `/resume` only lists recent sessions in the project you happen to be in, and after 30
 days the transcripts are cleaned up.
 
-On the machine this was built against the numbers were stark: **9 transcripts left on disk, while
-`history.jsonl` still remembered 688 sessions.** Almost all of the history was unreachable.
+On the machine this was built against, the numbers were stark: **9 transcripts left on disk, while
+`history.jsonl` still remembered 688 sessions** — almost all of the history unreachable. (That was
+the state in July 2026, before the app existed. Sessions created since then still have their
+transcripts, which is why the current corpus reads 21 and 140.)
 
 Chatbrain answers one question — *what was I working on, and where?* — for both kinds of session: the
 ones with a full transcript and the ones only the prompt history remembers.
@@ -96,7 +98,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**386 tests**, no network access, no writes outside temporary directories.
+**408 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -257,7 +259,7 @@ The first prompt beats the slug on purpose: a slug is "first prompt plus two ran
 `history.jsonl` holds every prompt ever sent, with `sessionId`, `project` and an epoch-millisecond
 timestamp. Grouping by session recovers sessions whose transcript is long gone.
 
-Most of what is in there is not worth showing. Of 688 recovered sessions on the development machine,
+Most of what is in there is not worth showing. Measured July 2026, of 688 recovered sessions,
 **540 contained nothing but slash commands** — 474 of those came from an automated `/usage` probe by
 another tool. After filtering slash commands, `[Pasted text #N]`, `[Image #N]` and prompts shorter
 than four characters, 139 archived sessions remained, alongside the 9 with transcripts.
@@ -315,7 +317,7 @@ Enter an Anthropic API key in Settings and the "Summarize with AI" button in the
 live.
 
 - **Only on an explicit click, only for that one session.** There is no bulk or background
-  summarizing; fragments of 148 sessions never quietly go to an API.
+  summarizing; fragments of your sessions never quietly go to an API.
 - **What is sent**: title, project path, git branch, time range, the first 3 and last 2 prompts, the
   first and last reply text, Claude Code's own recap. Capped at 12 KB — one measured session's raw
   text reaches 155 KB.
@@ -455,8 +457,9 @@ it is often built from the first prompt, which Claude Code never displays.
 Claude Code stores its titles as `custom-title` lines in the transcript, so writing one there would
 make the rename show up in `/resume` too. Three measurements ruled it out:
 
-- **139 of 148 sessions are archive-only.** Their transcript was deleted, so there is nothing to
-  write to; only 9 could ever be renamed this way.
+- **Most sessions are archive-only.** Measured when this was decided: 139 of 148 had no transcript
+  left, so there was nothing to write to and only 9 could have been renamed this way. The ratio
+  moves as sessions age out, but the conclusion does not.
 - **A running session would overwrite it.** Claude Code re-appends its current title every turn (100
   identical `custom-title` lines measured in one session, 54 in another), so a name written into a
   live session is superseded on the next turn.
@@ -475,18 +478,26 @@ new name.
 
 ## Performance
 
-Measured on the development machine: 148 sessions, 13 MB of transcripts, Apple silicon.
+Re-measured 2026-08-04 on the development machine: **161 sessions** (21 with a transcript, 38.6 MB
+in total; 140 archive), Apple silicon. Every number here comes from a diagnostic you can run
+yourself, named beside it — none is an estimate, and none should be expected to match your machine.
 
-| | first paint | full scan |
+| | first paint | full scan | |
+| --- | --- | --- | --- |
+| First launch (empty cache) | 1313 ms | 1313 ms, 21 transcripts parsed | `--cachetest` |
+| Later launches | **8.5 ms** (161 rows from cache) | 82 ms, 21 reused | `--cachetest` |
+
+The warm scan is **16× faster** than the cold one, which is the whole point of the cache.
+
+| | | |
 | --- | --- | --- |
-| First launch (empty cache) | 534 ms | 534 ms, 9 transcripts parsed |
-| Later launches | **1.2 ms** (from cache) | 58 ms, 9 transcripts reused |
+| Write → list updated (FSEvents) | 892–1516 ms, average 1358 ms | `--watchtest` |
+| Detail view for a 9.7 MB transcript | 240 ms | `--detail` |
+| Full index build | 413 ms | `--dump` |
+| Terminal launch (program route) | ~900 ms, 4/4 | `--termtest` |
 
-| | |
-| --- | --- |
-| Write → list updated (FSEvents) | 916–1509 ms, average 1360 ms |
-| Detail view for a 7.2 MB transcript | 177 ms |
-| Folder-name resolution | ~0.05 ms (it was 9.7 s before; see below) |
+One number is a before-and-after rather than an ongoing measurement: folder-name resolution went
+from **9.7 s to ~0.05 ms** when filesystem walking was removed. See the sandbox section below.
 
 ## Diagnostic modes
 

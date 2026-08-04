@@ -2,7 +2,7 @@ import Foundation
 
 /// Extracts the **real human prompts** from `type: "user"` lines in a transcript.
 ///
-/// Derived by scanning the 9 transcripts on this machine (2,719 message lines). Measured
+/// Derived by scanning the 9 transcripts present in July 2026 (2,719 message lines). Measured
 /// distribution: 732 tool-result lines, 118 string-content lines, 8 `isMeta` lines, 7 task
 /// notifications. The critical observations:
 ///

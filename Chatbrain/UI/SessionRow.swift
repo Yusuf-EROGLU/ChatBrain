@@ -75,8 +75,8 @@ struct SessionListItem: View {
 /// The favorite button.
 ///
 /// On favorited sessions the star is always visible — glancing at the list should tell you
-/// which ones are marked. On the rest it only appears on hover, otherwise an empty star on all
-/// 148 rows would just be noise.
+/// which ones are marked. On the rest it only appears on hover, otherwise an empty star on every
+/// row would just be noise.
 struct FavoriteStar: View {
     let isFavorite: Bool
     let isRowHovered: Bool

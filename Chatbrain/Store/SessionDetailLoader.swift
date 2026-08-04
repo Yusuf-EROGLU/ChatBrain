@@ -3,7 +3,7 @@ import Observation
 
 /// Parses a session's detail in the background.
 ///
-/// The largest transcript measured is 6.6 MB and a full parse takes ~250 ms; doing that on the
+/// The largest transcript measured is 9.7 MB and a full parse takes 240 ms; doing that on the
 /// main thread would freeze the panel. So loading always happens in the background and the
 /// result is published on the main actor.
 @Observable

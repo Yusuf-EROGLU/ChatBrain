@@ -82,7 +82,7 @@ final class SessionDetailTests: XCTestCase {
 
     // MARK: - Conversation flow
 
-    /// The flow is collected only for the detail view; holding the turns of 148 sessions in
+    /// The flow is collected only for the detail view; holding the turns of every session in
     /// memory during an index build would be pointless.
     func testTurnsAreOnlyCollectedForDetailOption() throws {
         let url = try fixture.write(lines: [

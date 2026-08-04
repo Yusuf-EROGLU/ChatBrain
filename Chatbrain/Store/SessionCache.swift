@@ -265,8 +265,8 @@ final class SessionCache {
 
     /// Names the user gave sessions inside Chatbrain, keyed by session id.
     ///
-    /// Stored here rather than written back into `~/.claude`, for two measured reasons: 139 of the
-    /// 148 sessions are archive-only, so there is no transcript file to write a `custom-title`
+    /// Stored here rather than written back into `~/.claude`, for two measured reasons: when this was
+    /// decided 139 of 148 sessions were archive-only, so there is no transcript file to write a `custom-title`
     /// line into at all; and for a session that is running, Claude Code re-appends its own title
     /// every turn (100 identical lines measured in one session) and would supersede ours.
     ///
@@ -413,7 +413,7 @@ final class SessionCache {
         historyFingerprint: String?
     ) throws {
         try database.transaction {
-            // For a table of 148 rows, rewriting everything is both simpler and faster than
+            // At this scale — measured 161 rows — rewriting everything is both simpler and faster than
             // computing a row-by-row diff.
             try database.run("DELETE FROM sessions")
             for session in sessions {

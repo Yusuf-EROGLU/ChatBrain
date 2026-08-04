@@ -16,7 +16,7 @@ enum AISummaryState: Equatable {
 /// Produces and caches an AI summary per session.
 ///
 /// **It only runs on an explicit user action.** There is no bulk or automatic summarizing:
-/// fragments of 148 sessions' transcripts never go to the API silently. Each session has its
+/// fragments of the user's transcripts never go to the API silently. Each session has its
 /// own "Summarize" button in the panel, and because the result is cached, a second request is
 /// never sent.
 @Observable

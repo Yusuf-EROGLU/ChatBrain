@@ -48,8 +48,8 @@ struct ParsedTranscript {
 ///
 /// There are two paths, and because both feed the same accumulator their behaviour is
 /// identical:
-/// - `parse(url:)` — full scan. The default path; measured at 0.1 s for the entire 12.5 MB
-///   corpus.
+/// - `parse(url:)` — full scan. The default path; parsing alone measured at 0.1 s for a 12.5 MB
+///   corpus during the July 2026 exploration.
 /// - `quickScan(url:)` — only the head and tail of the file, for very large files
 ///   (`ai-title` / `custom-title` / `last-prompt` are always within the last ~20 lines).
 struct TranscriptParser {

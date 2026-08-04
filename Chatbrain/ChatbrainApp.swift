@@ -51,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // The scan starts at launch so the panel is ready when it opens; measured, the whole
-        // corpus (13 MB / 148 sessions) takes 0.38 s — too long to leave until the first time
+        // corpus (measured 2026-08-04: 38.6 MB / 161 sessions) takes 0.41 s — too long to leave
         // the panel is opened.
         SessionStore.shared.loadIfNeeded()
     }

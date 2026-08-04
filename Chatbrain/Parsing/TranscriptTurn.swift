@@ -3,7 +3,7 @@ import Foundation
 /// A single step in the conversation flow.
 ///
 /// Collected only for the detail view (`TranscriptParseOptions.detail`); holding the turns of
-/// all 148 sessions in memory during an index build would be pointless.
+/// every session's flow in memory during an index build would be pointless.
 struct TranscriptTurn: Identifiable {
     enum Kind {
         /// A prompt the user typed.
