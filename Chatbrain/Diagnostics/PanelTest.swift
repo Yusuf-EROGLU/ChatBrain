@@ -164,7 +164,8 @@ enum PanelTest {
 
         // SwiftUI builds its tree on the next run-loop turn.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            var failures = earlier
+            // `let`, because this section adds no failures — see the note below on why it cannot.
+            let failures = earlier
             let labels = collectAccessibilityLabels(hosting)
             let expected = ["Search sessions", "Show favorites only", "Refresh the session list",
                             "Settings", "Quit Chatbrain", "Filter by project"]
