@@ -414,6 +414,20 @@ private struct FooterBar: View {
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
 
+            // Only present when something is actually wrong, so the normal footer is unchanged.
+            // It leads to Settings rather than explaining itself here: the consequence takes a
+            // sentence or two, and there is no room for that on one line.
+            if let warning = store.healthWarnings.first {
+                Button(action: onOpenSettings) {
+                    Label(warning.summary, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .help("\(warning.cause) Click for details.")
+            }
+
             Spacer()
 
             Button {

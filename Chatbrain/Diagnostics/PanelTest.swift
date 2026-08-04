@@ -107,6 +107,23 @@ enum PanelTest {
         // If a live Claude Code session exists on this machine, `~/.claude` changes constantly,
         // so the counter should be above zero — proof that FSEvents works on real data.
         print("watcher     : \(store.watcherFireCount) fires (\(store.stats.liveCount) live sessions)")
+
+        // Health is printed rather than only asserted: these conditions used to be collected and
+        // thrown away, so the value of the line is that a degraded run says so out loud. On a
+        // healthy machine it must be empty, which is worth failing on — an unexpected warning here
+        // means the cache or a transcript is in a state the user would never be told about.
+        let warnings = store.healthWarnings
+        print("cache       : \(store.isCacheAvailable ? "available" : "UNAVAILABLE")")
+        print("health      : \(warnings.isEmpty ? "no warnings" : "\(warnings.count) warning(s)")")
+        for warning in warnings {
+            print("  ⚠ \(warning.summary) — \(warning.cause)")
+            print("    → \(warning.consequence)")
+        }
+        if !warnings.isEmpty {
+            failures.append("the store reports \(warnings.count) health warning(s); "
+                            + "expected none on a working machine")
+        }
+
         if store.state != .loaded {
             failures.append("the store did not load: \(store.state)")
         }

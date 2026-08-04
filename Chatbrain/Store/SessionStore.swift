@@ -166,6 +166,85 @@ final class SessionStore {
 
     var lastLoadDuration: TimeInterval { stats.buildDuration }
 
+    // MARK: - Health
+
+    /// Something went wrong that the user cannot see from the list itself.
+    ///
+    /// These conditions were being collected and thrown away: the app kept working, quietly worse.
+    /// A cache that cannot be opened silently drops search from "every prompt in every session" to
+    /// the title and the first and last prompt, which looks like search simply not finding things.
+    /// Reporting a degraded state is the whole point — a silent downgrade is worse than an error.
+    enum HealthWarning: Equatable {
+        /// No cache at all: search is in-memory only and every launch does a full scan.
+        case cacheUnavailable
+        /// The cache opened but the scan could not be written to it.
+        case cacheWriteFailed(String)
+        /// Transcripts that exist but could not be read.
+        case unreadableTranscripts(Int)
+
+        /// One line for the footer.
+        var summary: String {
+            switch self {
+            case .cacheUnavailable: return "Search is limited"
+            case .cacheWriteFailed: return "Cache not writable"
+            case .unreadableTranscripts(let count):
+                return count == 1 ? "1 unreadable transcript" : "\(count) unreadable transcripts"
+            }
+        }
+
+        /// What happened.
+        var cause: String {
+            switch self {
+            case .cacheUnavailable:
+                return "The cache database could not be opened."
+            case .cacheWriteFailed(let reason):
+                return "The scan could not be written to the cache: \(reason)"
+            case .unreadableTranscripts(let count):
+                return "\(count) transcript file(s) under ~/.claude could not be read."
+            }
+        }
+
+        /// What it means for the user — the part that is actually actionable.
+        var consequence: String {
+            switch self {
+            case .cacheUnavailable:
+                return "Search covers titles, project names, branches and the first and last prompt "
+                    + "only, not every prompt in a session. Every launch also does a full scan "
+                    + "instead of showing cached rows immediately."
+            case .cacheWriteFailed:
+                return "The list is correct, but nothing was saved, so the next launch has to scan "
+                    + "everything again and search may miss recent sessions."
+            case .unreadableTranscripts:
+                return "Those sessions are still listed from the prompt history, but without "
+                    + "replies, durations or a full prompt list."
+            }
+        }
+    }
+
+    /// Is the cache available? When it is not, search falls back to the in-memory path.
+    var isCacheAvailable: Bool { cache != nil }
+
+    /// The conditions worth telling the user about, most serious first.
+    var healthWarnings: [HealthWarning] {
+        Self.healthWarnings(cacheAvailable: isCacheAvailable, stats: stats)
+    }
+
+    /// Kept as a pure `nonisolated` function so the mapping can be tested without a store, a cache,
+    /// a scan or the main actor.
+    nonisolated static func healthWarnings(cacheAvailable: Bool, stats: IndexStats) -> [HealthWarning] {
+        var warnings: [HealthWarning] = []
+        if !cacheAvailable {
+            warnings.append(.cacheUnavailable)
+        } else if let error = stats.cacheWriteError {
+            // Only one cache warning at a time: with no cache there is nothing to fail to write.
+            warnings.append(.cacheWriteFailed(error))
+        }
+        if stats.failedCount > 0 {
+            warnings.append(.unreadableTranscripts(stats.failedCount))
+        }
+        return warnings
+    }
+
     // MARK: - Loading
 
     /// Loads if nothing has been loaded yet, and starts the file watcher.

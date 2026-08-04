@@ -6,6 +6,7 @@ struct SettingsView: View {
     let onBack: () -> Void
 
     @Environment(AppSettings.self) private var settings
+    @Environment(SessionStore.self) private var store
 
     @State private var keyInput = ""
     @State private var message: String?
@@ -20,6 +21,7 @@ struct SettingsView: View {
                     apiKeySection
                     modelSection
                     privacySection
+                    diagnosticsSection
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -145,6 +147,71 @@ struct SettingsView: View {
     }
 
     // MARK: - Privacy
+
+    // MARK: - Diagnostics
+
+    /// What is wrong, what it means, and where the cache lives.
+    ///
+    /// The consequence line matters more than the cause: "the cache could not be opened" tells a
+    /// user nothing, whereas "search no longer covers every prompt" explains the behaviour they
+    /// would otherwise blame on the search being bad.
+    private var diagnosticsSection: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            SectionTitle("Diagnostics")
+
+            let warnings = store.healthWarnings
+            if warnings.isEmpty {
+                Label("No problems found.", systemImage: "checkmark.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(warning.summary, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.orange)
+                        Text(warning.cause)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(warning.consequence)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.bottom, 2)
+                }
+            }
+
+            HStack(spacing: 6) {
+                Text("Cache")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                Text(cacheDirectory.path)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            .padding(.top, 2)
+
+            HStack(spacing: 8) {
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.selectFile(
+                        cacheDirectory.appendingPathComponent("cache.sqlite").path,
+                        inFileViewerRootedAtPath: cacheDirectory.path
+                    )
+                }
+                Text("Deleting it is safe — it rebuilds from ~/.claude.")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.tertiary)
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private var cacheDirectory: URL { SessionCache.defaultDirectory() }
 
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 7) {

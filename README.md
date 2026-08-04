@@ -96,7 +96,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**377 tests**, no network access, no writes outside temporary directories.
+**386 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -283,6 +283,14 @@ delete it and it rebuilds; bump the schema and it resets itself.
 Launch is two-stage: cached rows are on screen immediately while the full scan runs behind them.
 A transcript is re-parsed only when its own `(size, modification time)` pair changes — not when
 `history.jsonl` changes, because that file changes on every prompt.
+
+**When the cache is not available the app says so.** It keeps working — the list is built by
+scanning — but search silently drops from "every prompt in every session" to the title, project,
+branch and the first and last prompt, which looks like search being bad rather than degraded. A
+warning appears in the footer and Settings › Diagnostics states the cause *and the consequence*: the
+sentence that matters is what it means for you, not which call failed. The same applies to a cache
+that cannot be written and to transcripts that cannot be read. `--paneltest` prints the health
+warnings and fails if any appear on a machine where none should.
 
 Three tables sit **outside** the schema reset, because nothing local can regenerate them:
 `favorites`, `custom_names` and `ai_summaries` (that last one cost money to produce).
