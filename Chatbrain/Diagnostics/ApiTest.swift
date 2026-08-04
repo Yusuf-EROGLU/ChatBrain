@@ -25,18 +25,20 @@ final class RecordingTransport: HTTPTransport, @unchecked Sendable {
         queued = responses
     }
 
+    // `withLock` rather than `lock()` / `unlock()`: the bare calls are unavailable from an async
+    // context (an error in the Swift 6 language mode) because nothing stops a suspension point
+    // from landing between them. The closure form cannot suspend, so it stays correct.
     var requests: [URLRequest] {
-        lock.lock(); defer { lock.unlock() }
-        return _requests
+        lock.withLock { _requests }
     }
 
     var requestCount: Int { requests.count }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        lock.lock()
-        _requests.append(request)
-        let response = queued.isEmpty ? nil : queued.removeFirst()
-        lock.unlock()
+        let response = lock.withLock { () -> Response? in
+            _requests.append(request)
+            return queued.isEmpty ? nil : queued.removeFirst()
+        }
 
         guard let response else {
             throw AnthropicError.network("no recorded responses left")

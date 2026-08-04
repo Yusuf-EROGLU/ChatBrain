@@ -33,14 +33,20 @@ final class AISummaryService {
     private let settings: AppSettings
     private var task: Task<Void, Never>?
 
+    /// `settings` defaults to `nil` rather than to `.shared`.
+    ///
+    /// A default argument is evaluated in the **caller's** isolation, not the initialiser's, so
+    /// naming a `@MainActor` singleton there is an error in the Swift 6 language mode. Resolving it
+    /// inside the body — which is on the main actor, like the whole type — says the same thing and
+    /// stays correct. `cache` and `client` are fine as they are: both are nonisolated.
     init(
         cache: SessionCache? = SessionCache.open(),
         client: AnthropicClient = AnthropicClient(),
-        settings: AppSettings = .shared
+        settings: AppSettings? = nil
     ) {
         self.cache = cache
         self.client = client
-        self.settings = settings
+        self.settings = settings ?? .shared
     }
 
     /// Called when a session is opened: it **sends no request**, it only checks the cache.
