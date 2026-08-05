@@ -7,29 +7,14 @@ one was about, and gets you back into any of them with one click.
 Read-only, no third-party dependencies, no account, no telemetry. Nothing leaves your machine unless
 you explicitly ask for an AI summary.
 
-```
-┌────────────────────────────────────────────────────────────────┐
-│ 🔍 Search sessions                     [● 2] [★ 3] [Project ▾]  │
-├────────────────────────────────────────────────────────────────┤
-│  TODAY  3                                                      │
-│  ●★  Fix the flaky checkout test                        14:12   │
-│      AcmeCore · 11 prompts · working · fix/cart-total           │
-│  ◆   Add the CSV export endpoint                        11:40   │
-│      api-gateway · 24 prompts · 1h 12m                          │
-│  ◆   Rename the migration helper                        09:58   │
-│      AcmeCore · 6 prompts · 18m                                 │
-│                                                                │
-│  YESTERDAY  2                                                  │
-│  ◆★  Why does the installer throw on launch?            17:03   │
-│      AcmeCore · 31 prompts · 2h 40m                             │
-│  ○   Postgres index for the search query                10:21   │
-│      api-gateway · archived · 4 prompts                         │
-├────────────────────────────────────────────────────────────────┤
-│ 161 sessions · 3 live · 82 ms (21 cached)           ⟳  ⚙  ⏻   │
-└────────────────────────────────────────────────────────────────┘
-```
+<img src="docs/screenshot.png" width="544"
+     alt="The Chatbrain panel. A search field across the top with filters for live sessions,
+          favourites and project. Below it the sessions, grouped under TODAY and JUNE, each row a
+          title with its project, prompt count and either a duration or its state — working,
+          archived. A dot on the left marks the live one. The footer counts 52 sessions, 1 live,
+          and the 72 ms the list took to build.">
 
-*(Illustration. `--rows` prints the real thing in your terminal.)*
+*(`--rows` prints the same list in your terminal.)*
 
 ## Why
 
