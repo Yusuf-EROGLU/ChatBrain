@@ -109,8 +109,11 @@ enum TerminalTest {
             let mode = (attributes[.posixPermissions] as? NSNumber)?.int16Value ?? 0
             let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
             print(String(format: "written: %@  mode %o  %d bytes", url.lastPathComponent, mode, size))
-            if mode != 0o755 {
-                failures.append(String(format: "the script is mode %o, a terminal needs 755", mode))
+            if mode != TerminalLauncher.scriptPermissions {
+                failures.append(String(
+                    format: "the script is mode %o, a terminal needs %o and nothing wider",
+                    mode, TerminalLauncher.scriptPermissions
+                ))
             }
             try? FileManager.default.removeItem(at: url)
         } catch {
@@ -472,7 +475,11 @@ enum TerminalTest {
         let script = directory
             .appendingPathComponent("chatbrain-resume-termtest-probe-\(getpid()).command")
 
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: TerminalLauncher.directoryPermissions]
+        )
         try? FileManager.default.removeItem(at: marker)
 
         let body = """
@@ -485,7 +492,9 @@ enum TerminalTest {
             """
         do {
             try body.write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: TerminalLauncher.scriptPermissions], ofItemAtPath: script.path
+            )
         } catch {
             return ["could not write the probe script: \(error)"]
         }

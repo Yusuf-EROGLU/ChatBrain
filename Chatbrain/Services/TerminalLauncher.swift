@@ -82,6 +82,17 @@ struct TerminalLauncher {
         SessionCache.defaultDirectory().appendingPathComponent("launch", isDirectory: true)
     }
 
+    /// `rwx------`. The script is executed by a terminal running as **this** user, so the group
+    /// and other bits buy nothing — and every script names a project folder the user is working
+    /// in. On a shared Mac `0o755` handed that list of paths to every other local account.
+    ///
+    /// This is defence in depth rather than a fix for a live hole: the enclosing
+    /// `~/Library/Application Support` is already `0o700` on a stock macOS, and the folder was
+    /// never group-writable, so no other account could swap a script out. Only reading was open.
+    static let scriptPermissions = 0o700
+    /// Same reasoning for the folder itself — the file names alone leak session ids and paths.
+    static let directoryPermissions = 0o700
+
     init(
         directory: URL = TerminalLauncher.defaultDirectory(),
         perform: @escaping (LaunchRequest) -> Bool = TerminalLauncher.performWithLaunchServices
@@ -191,11 +202,22 @@ struct TerminalLauncher {
 
         let url = directory.appendingPathComponent(name)
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: Self.directoryPermissions]
+            )
+            // `createDirectory` only applies attributes to a directory it creates, so a folder left
+            // by an earlier version keeps its old, laxer mode until it is set again here.
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: Self.directoryPermissions], ofItemAtPath: directory.path
+            )
             try script.write(to: url, atomically: true, encoding: .utf8)
             // Written after the file, not before: an atomic write replaces the file, which would
             // drop permissions set on an earlier one.
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: Self.scriptPermissions], ofItemAtPath: url.path
+            )
         } catch {
             throw Failure.couldNotWriteScript(error.localizedDescription)
         }
