@@ -266,11 +266,30 @@ final class TerminalLaunchTests: XCTestCase {
         let contents = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(contents.contains(session.resumeCommand))
 
-        // Terminal will not run a file it cannot execute.
+        // Terminal will not run a file it cannot execute — and nobody but this user needs to read
+        // it, so the owner bits are the only ones set.
         let permissions = try XCTUnwrap(
             FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
         )
-        XCTAssertEqual(permissions.int16Value, 0o755)
+        XCTAssertEqual(permissions.int16Value, 0o700)
+    }
+
+    /// The scripts name project folders and session ids, so the folder holding them is the user's
+    /// alone. A directory left behind by an earlier version is tightened rather than trusted.
+    func testLaunchDirectoryIsOwnerOnly() throws {
+        let launcher = makeLauncher(OpenRecorder())
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o755]
+        )
+
+        _ = try launcher.launch(SessionFactory.make(id: "s1"))
+
+        let permissions = try XCTUnwrap(
+            FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber
+        )
+        XCTAssertEqual(permissions.int16Value, 0o700)
     }
 
     /// Relaunching the same session writes a second file rather than reopening the first, and both
@@ -293,7 +312,7 @@ final class TerminalLaunchTests: XCTestCase {
             let permissions = try XCTUnwrap(
                 FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
             )
-            XCTAssertEqual(permissions.int16Value, 0o755)
+            XCTAssertEqual(permissions.int16Value, 0o700)
             XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains(session.resumeCommand))
         }
     }
@@ -602,7 +621,7 @@ final class TerminalLaunchTests: XCTestCase {
         let permissions = try XCTUnwrap(
             FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
         )
-        XCTAssertEqual(permissions.int16Value, 0o755)
+        XCTAssertEqual(permissions.int16Value, 0o700)
     }
 
     /// Without this check a deleted folder would fail the `cd` and drop the user into a shell in

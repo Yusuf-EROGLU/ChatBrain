@@ -14,6 +14,14 @@ database rather than written back.
 - `launch/*.command` — a few hundred bytes each, holding a `cd` and a `claude --resume`. Written when
   you open a session in a terminal, swept after an hour.
 
+Both are created `0600`, in directories created `0700`, and a directory left behind by an earlier
+version is tightened on the next launch rather than trusted. On a stock macOS this changes nothing —
+`~/Library/Application Support` is already `0700`, so the enclosing folder was doing the work. It
+matters on a Mac with more than one account, where the cache is the full text of every prompt you
+have written and the launch scripts name the folders you work in. The database's `-wal` and `-shm`
+sidecars carry the same text, so they are covered too: the mode is set before WAL is switched on,
+which is what makes SQLite create them the same way.
+
 **The network.** Nothing leaves the machine unless you press "Summarize with AI". There is no
 telemetry, no analytics and no crash reporting. The request goes to `api.anthropic.com` and nowhere
 else.

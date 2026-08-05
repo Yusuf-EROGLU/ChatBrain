@@ -52,11 +52,31 @@ final class SessionCache {
         return base.appendingPathComponent("Chatbrain", isDirectory: true)
     }
 
+    /// `rwx------` / `rw-------`. The cache holds every prompt in every session in plain text —
+    /// it is the most private thing this app owns, and SQLite creates its file with the process
+    /// umask, which on macOS means `0o644`.
+    ///
+    /// Defence in depth, not a live hole: the enclosing `~/Library/Application Support` is
+    /// `0o700` on a stock macOS, so today the content is unreadable to other accounts anyway.
+    /// This stops that from being the *only* thing standing between another local user and the
+    /// full text of the user's sessions.
+    static let directoryPermissions = 0o700
+    static let filePermissions = 0o600
+
     /// Returns `nil` if it cannot be opened — the app still works without a cache, it just
     /// launches more slowly and search falls back to the in-memory path.
     static func open(directory: URL = SessionCache.defaultDirectory()) -> SessionCache? {
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: directoryPermissions]
+            )
+            // `createDirectory` only applies attributes to a directory it creates, so a folder
+            // left by an earlier version keeps its old mode until it is set again here.
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: directoryPermissions], ofItemAtPath: directory.path
+            )
             let url = directory.appendingPathComponent("cache.sqlite")
             return try SessionCache(fileURL: url)
         } catch {
@@ -67,7 +87,22 @@ final class SessionCache {
     init(fileURL: URL) throws {
         self.fileURL = fileURL
         database = try Database(url: fileURL)
+        // Tightened between opening the database and `prepareSchema()`, which is what switches on
+        // WAL: SQLite gives `-wal` and `-shm` the mode of the main database file, so doing it here
+        // means the two sidecars — which hold the same prompt text — are born `0o600` as well.
+        Self.restrictPermissions(of: fileURL)
         try prepareSchema()
+    }
+
+    /// Applies `filePermissions` to the database and to any sidecar left by an earlier run.
+    ///
+    /// Failure is ignored on purpose: a cache that is readable is still better than no cache, and
+    /// this runs on a path the user can always delete outright from Settings › Diagnostics.
+    private static func restrictPermissions(of fileURL: URL) {
+        for path in [fileURL.path, fileURL.path + "-wal", fileURL.path + "-shm"]
+        where FileManager.default.fileExists(atPath: path) {
+            try? FileManager.default.setAttributes([.posixPermissions: filePermissions], ofItemAtPath: path)
+        }
     }
 
     // MARK: - Schema

@@ -16,6 +16,42 @@ final class SessionCacheTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    // MARK: - On-disk privacy
+
+    private func mode(of path: String) throws -> Int16 {
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+        return try XCTUnwrap(attributes[.posixPermissions] as? NSNumber).int16Value
+    }
+
+    /// The cache holds every prompt in plain text, so nothing about it is readable to another
+    /// local account. The `-wal` sidecar is checked too: it carries the same text, and SQLite —
+    /// not this code — is what creates it.
+    func testCacheAndItsSidecarsAreOwnerOnly() throws {
+        try cache.setFavorite("aaaa-bbbb", isFavorite: true)
+
+        XCTAssertEqual(try mode(of: directory.path), 0o700)
+
+        let database = directory.appendingPathComponent("cache.sqlite")
+        XCTAssertEqual(try mode(of: database.path), 0o600)
+
+        let wal = database.path + "-wal"
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wal), "expected WAL mode to be on")
+        XCTAssertEqual(try mode(of: wal), 0o600)
+    }
+
+    /// A cache written by an earlier version is tightened on open rather than left as it was.
+    func testAnExistingLaxCacheIsTightenedOnOpen() throws {
+        let database = directory.appendingPathComponent("cache.sqlite")
+        cache = nil
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: database.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+
+        cache = try XCTUnwrap(SessionCache.open(directory: directory))
+
+        XCTAssertEqual(try mode(of: directory.path), 0o700)
+        XCTAssertEqual(try mode(of: database.path), 0o600)
+    }
+
     // MARK: - Write / read round trip
 
     func testSummaryRoundTripsThroughSQLite() throws {
