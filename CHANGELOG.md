@@ -25,6 +25,8 @@ First public version. Everything below is the initial feature set rather than a 
 - Optional AI summary through the Anthropic API, one session at a time, only when asked.
 
 ### Housekeeping
+- An app icon — the menu bar's brain, large — so Finder and the Gatekeeper dialog no longer show
+  the generic one.
 - Renaming, favourites and AI summaries survive a schema reset; they cannot be re-derived.
 - The app says so when the cache is unavailable or unwritable, rather than degrading silently.
 - Keyboard navigation and accessibility labels throughout.

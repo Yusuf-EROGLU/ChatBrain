@@ -76,7 +76,9 @@ open build/Build/Products/Debug/Chatbrain.app
 ```
 
 A 🧠 appears in the menu bar. There is no Dock icon and no window — `LSUIElement` is set, so the
-panel is the whole interface. Quit from the ⏻ button in the panel footer, or with ⌘Q while it is
+panel is the whole interface. The app icon Finder shows is the same `brain` symbol, rendered by
+`Scripts/render-app-icon.swift` into `Chatbrain/Assets.xcassets`; the output is committed, so the
+script only runs when the icon changes. Quit from the ⏻ button in the panel footer, or with ⌘Q while it is
 open.
 
 Run the tests:
