@@ -193,7 +193,17 @@ the cutoff is `now − cleanupPeriodDays × 24 h`, a transcript goes when its `s
 than that, and nothing reads the file's contents to decide. Two consequences: **`cleanupPeriodDays:
 0` switches the cleanup off entirely**, so with it set nothing expires and the ⌛ button never
 appears; and a session's `<sessionId>/` side folder (tool results, subagent transcripts) is swept
-file by file on the same rule, so keeping the transcript alive does not keep old tool output.
+file by file on the same rule, so resuming a transcript does not bring back old tool output.
+
+**The simplest protection is the setting itself.** `"cleanupPeriodDays": 3650` in
+`~/.claude/settings.json` keeps every transcript for ten years, side folders included, whether or
+not this app is running, with nothing written under `~/.claude` by anyone but Claude Code. At the
+measured rate — 54 transcripts, 104 MB, for a month — that is about 1.5 GB a year. Chatbrain reads
+the value, so with it set the ⌛ button simply never has anything to show. An alternative that was
+built and then dropped: having the app refresh the modification date of kept transcripts daily. It
+worked, but it rested on undocumented behaviour, needed the app to run at least monthly, left the
+side folders to expire, and made the app write under `~/.claude` for the first time — every one of
+which the one-line setting avoids.
 
 ### Starting a new session
 
