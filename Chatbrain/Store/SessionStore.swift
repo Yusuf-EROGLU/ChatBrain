@@ -90,6 +90,14 @@ final class SessionStore {
     var showFavoritesOnly = false
     /// Show only the sessions running right now.
     var showLiveOnly = false
+    /// Show only the sessions whose transcript Claude Code is about to delete.
+    var showExpiringOnly = false
+
+    /// How long Claude Code keeps transcripts — read from `~/.claude/settings.json` once, at
+    /// launch. A change to the setting takes effect the next time the app starts.
+    let retention: TranscriptRetention
+    /// The clock the expiry filter reads. Injectable so tests never depend on the wall clock.
+    private let now: () -> Date
 
     /// The scan in flight. Prevents a second concurrent scan and lets tests await it.
     private var loadTask: Task<Void, Never>?
@@ -156,12 +164,16 @@ final class SessionStore {
         paths: ClaudePaths = .default,
         cache: SessionCache? = SessionCache.open(),
         copyToClipboard: @escaping (String) -> Void = Clipboard.copy,
-        terminal: TerminalLauncher = .shared
+        terminal: TerminalLauncher = .shared,
+        retention: TranscriptRetention? = nil,
+        now: @escaping () -> Date = Date.init
     ) {
         self.paths = paths
         self.cache = cache
         self.copyToClipboard = copyToClipboard
         self.terminal = terminal
+        self.retention = retention ?? TranscriptRetention.load(paths: paths)
+        self.now = now
     }
 
     var lastLoadDuration: TimeInterval { stats.buildDuration }
@@ -391,6 +403,10 @@ final class SessionStore {
         if showLiveOnly {
             result = result.filter(\.isLive)
         }
+        if showExpiringOnly {
+            let expiring = Set(expiringSessions.map(\.id))
+            result = result.filter { expiring.contains($0.id) }
+        }
         if let projectFilter {
             result = result.filter { $0.projectLabel == projectFilter }
         }
@@ -466,8 +482,21 @@ final class SessionStore {
         allSessions.filter(\.isLive)
     }
 
+    /// The sessions whose transcript Claude Code will delete within
+    /// `TranscriptRetention.warningDays` — the ones to resume now if they are worth keeping.
+    var expiringSessions: [SessionSummary] {
+        let now = now()
+        return allSessions.filter { retention.expiry(of: $0, now: now)?.isSoon == true }
+    }
+
+    /// When this session's transcript goes, for the row. `nil` when there is nothing to delete.
+    func expiry(of session: SessionSummary) -> TranscriptExpiry? {
+        retention.expiry(of: session, now: now())
+    }
+
     var hasActiveFilter: Bool {
         projectFilter != nil || searchMatchIds != nil || showFavoritesOnly || showLiveOnly
+            || showExpiringOnly
     }
 
     func clearFilters() {
@@ -475,6 +504,7 @@ final class SessionStore {
         projectFilter = nil
         showFavoritesOnly = false
         showLiveOnly = false
+        showExpiringOnly = false
     }
 
     /// Is there anything for Escape to clear? Used so Escape only acts when it would do something.

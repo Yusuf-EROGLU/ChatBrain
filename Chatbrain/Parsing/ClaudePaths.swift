@@ -16,6 +16,8 @@ struct ClaudePaths {
     var projectsDirectory: URL { root.appendingPathComponent("projects", isDirectory: true) }
     var historyFile: URL { root.appendingPathComponent("history.jsonl", isDirectory: false) }
     var sessionsDirectory: URL { root.appendingPathComponent("sessions", isDirectory: true) }
+    /// The user's Claude Code settings — read for `cleanupPeriodDays`, never written.
+    var settingsFile: URL { root.appendingPathComponent("settings.json", isDirectory: false) }
 
     var rootExists: Bool {
         FileManager.default.fileExists(atPath: root.path)

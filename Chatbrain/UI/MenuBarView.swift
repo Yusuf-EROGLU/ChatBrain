@@ -219,6 +219,7 @@ private struct SessionList: View {
                                 SessionListItem(
                                     session: session,
                                     timeLabel: timeLabel,
+                                    retention: store.retention,
                                     onRowClick: { store.rowClicked(session.id, clickCount: $0) },
                                     onCopyResumeCommand: { store.copyResumeCommand(for: session.id) },
                                     // Picked from the menu, where the label spells out that a
@@ -257,15 +258,21 @@ private struct SessionList: View {
         store.showLiveOnly && store.liveSessions.isEmpty
     }
 
+    private var expiringOnlyAndEmpty: Bool {
+        store.showExpiringOnly && store.expiringSessions.isEmpty
+    }
+
     private var emptyStateSymbol: String {
         if favoritesOnlyAndEmpty { return "star" }
         if liveOnlyAndEmpty { return "moon.zzz" }
+        if expiringOnlyAndEmpty { return "checkmark.shield" }
         return store.hasActiveFilter ? "line.3.horizontal.decrease.circle" : "tray"
     }
 
     private var emptyStateTitle: String {
         if favoritesOnlyAndEmpty { return "No favorites yet" }
         if liveOnlyAndEmpty { return "Nothing running" }
+        if expiringOnlyAndEmpty { return "Nothing expiring" }
         return store.hasActiveFilter ? "No matching sessions" : "No sessions yet"
     }
 
@@ -275,6 +282,9 @@ private struct SessionList: View {
         }
         if liveOnlyAndEmpty {
             return "No Claude Code session is open right now."
+        }
+        if expiringOnlyAndEmpty {
+            return "No transcript is due for deletion in the next \(TranscriptRetention.warningDays) days."
         }
         return store.hasActiveFilter ? "Clear the filters and try again." : nil
     }
@@ -347,6 +357,7 @@ private struct FilterBar: View {
 
             LiveFilterToggle()
             FavoritesFilterToggle()
+            ExpiringFilterToggle()
             ProjectFilterMenu()
         }
         .padding(.horizontal, 10)
@@ -424,6 +435,58 @@ private struct FavoritesFilterToggle: View {
         .accessibilityValue(store.showFavoritesOnly
                             ? "on, \(store.favoriteSessions.count) favorites"
                             : "off, \(store.favoriteSessions.count) favorites")
+    }
+}
+
+/// The switch for showing only the sessions whose transcript is about to be deleted.
+///
+/// Claude Code removes a transcript `cleanupPeriodDays` (30 by default) after its last activity,
+/// and with it everything but the prompts. This narrows the list to the sessions inside the last
+/// week of that window, so one worth keeping can be resumed — which resets its clock — before it
+/// goes. The rows say how many days are left.
+///
+/// Hidden when nothing is due, for the same reason as the running filter: a control that can only
+/// empty the list is worse than no control, and there is no way to make a session expire on
+/// demand. It stays while switched on, so the filter can always be switched off again.
+private struct ExpiringFilterToggle: View {
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        let count = store.expiringSessions.count
+        if count > 0 || store.showExpiringOnly {
+            Button {
+                store.showExpiringOnly.toggle()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: store.showExpiringOnly ? "hourglass.bottomhalf.filled" : "hourglass")
+                        .font(.system(size: 10))
+                    Text("\(count)")
+                        .font(.system(size: 10))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(store.showExpiringOnly ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(store.showExpiringOnly ? Color.orange.opacity(0.15) : .clear)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(store.showExpiringOnly
+                  ? "Show all sessions"
+                  : Self.hint(count: count))
+            .accessibilityLabel("Show expiring sessions only")
+            .accessibilityValue(store.showExpiringOnly ? "on, \(count) expiring" : "off, \(count) expiring")
+        }
+    }
+
+    /// Says what "expiring" means, because the hourglass alone does not.
+    static func hint(count: Int) -> String {
+        let days = TranscriptRetention.warningDays
+        return count == 1
+            ? "Show the session whose transcript Claude Code will delete within \(days) days"
+            : "Show the \(count) sessions whose transcripts Claude Code will delete within \(days) days"
     }
 }
 

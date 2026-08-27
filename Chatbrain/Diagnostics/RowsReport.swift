@@ -14,17 +14,21 @@ enum RowsReport {
         let index = SessionIndexBuilder.build(paths: paths, cache: SessionCache.open())
         let groups = SessionGrouper().group(index.sessions)
         let timeLabel = SessionTimeLabel()
+        let retention = TranscriptRetention.load(paths: paths)
 
         print("┌─────────────────────────────────────────────────────────────────────────┐")
         let favoriteCount = index.sessions.filter(\.isFavorite).count
-        print("│ 🔍 Search sessions                                  [★ \(favoriteCount)] [Project ▾] │")
+        let expiringCount = index.sessions.filter {
+            retention.expiry(of: $0, now: timeLabel.now)?.isSoon == true
+        }.count
+        print("│ 🔍 Search sessions                          [★ \(favoriteCount)] [⌛ \(expiringCount)] [Project ▾] │")
         print("├─────────────────────────────────────────────────────────────────────────┤")
 
         for group in groups {
             print("│")
             print("│  \(group.title.uppercased())  \(group.sessions.count)")
             for session in group.sessions {
-                let row = SessionRowPresentation(session: session, timeLabel: timeLabel)
+                let row = SessionRowPresentation(session: session, timeLabel: timeLabel, retention: retention)
                 let star = session.isFavorite ? "★" : " "
                 let pencil = session.isRenamed ? "✎" : " "
                 let title = pad(row.title, to: 49)
@@ -53,6 +57,8 @@ enum RowsReport {
         print("=== ROW INTERACTION ===")
         print("click : copy the resume command")
         print("★     : toggle favorite")
+        print("⌛    : transcript is deleted within \(TranscriptRetention.warningDays) days "
+              + "(\(retention.periodDays) days after last activity) — resuming it resets the clock")
         print("✎     : renamed by the user (name stored in Chatbrain, not in ~/.claude)")
         print("⋯     : details, rename, project folder, reveal transcript, favorite")
         print("")

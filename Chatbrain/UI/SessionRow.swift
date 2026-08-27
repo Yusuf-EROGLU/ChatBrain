@@ -14,6 +14,8 @@ import SwiftUI
 struct SessionListItem: View {
     let session: SessionSummary
     let timeLabel: SessionTimeLabel
+    /// Decides whether the row warns that its transcript is about to be deleted.
+    let retention: TranscriptRetention
     /// A click on the row. The click count comes from the event that triggered it, so the
     /// receiver can tell a single click from a double one.
     let onRowClick: (Int?) -> Void
@@ -43,14 +45,17 @@ struct SessionListItem: View {
                     // Read inside the action, where the click being dispatched is still current.
                     onRowClick(RowClickRouter.currentClickCount())
                 } label: {
-                    SessionRow(session: session, timeLabel: timeLabel, notice: notice)
+                    SessionRow(session: session, timeLabel: timeLabel, retention: retention, notice: notice)
                 }
                 .buttonStyle(.plain)
                 // The row's own text is assembled from several views, so it would otherwise be
                 // read piece by piece. `accessibilityLabel` omits the click hints the tooltip
                 // carries — useful once, noise on every row.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(SessionRowPresentation.accessibilityLabel(for: session))
+                .accessibilityLabel(SessionRowPresentation.accessibilityLabel(
+                    for: session,
+                    expiry: retention.expiry(of: session, now: timeLabel.now)
+                ))
                 .accessibilityHint("Copies the resume command. Double-tap twice to open a terminal.")
 
                 FavoriteStar(
@@ -248,11 +253,12 @@ struct SessionRow: View {
     init(
         session: SessionSummary,
         timeLabel: SessionTimeLabel,
+        retention: TranscriptRetention = .standard,
         notice: SessionStore.RowNotice? = nil
     ) {
         self.session = session
         self.notice = notice
-        presentation = SessionRowPresentation(session: session, timeLabel: timeLabel)
+        presentation = SessionRowPresentation(session: session, timeLabel: timeLabel, retention: retention)
     }
 
     var body: some View {

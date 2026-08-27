@@ -32,13 +32,20 @@ struct SessionRowPresentation {
         }
     }
 
-    init(session: SessionSummary, timeLabel: SessionTimeLabel = SessionTimeLabel()) {
+    /// `retention` decides whether the row warns that its transcript is about to be deleted; the
+    /// moment it is judged against is `timeLabel.now`, so the whole row reads one clock.
+    init(
+        session: SessionSummary,
+        timeLabel: SessionTimeLabel = SessionTimeLabel(),
+        retention: TranscriptRetention = .standard
+    ) {
         title = session.displayTitle
         self.timeLabel = timeLabel.text(for: session)
         statusKind = Self.statusKind(for: session)
-        subtitle = Self.subtitle(for: session, statusKind: statusKind)
-        tooltip = Self.tooltip(for: session)
-        accessibilityLabel = Self.accessibilityLabel(for: session)
+        let expiry = retention.expiry(of: session, now: timeLabel.now)
+        subtitle = Self.subtitle(for: session, statusKind: statusKind, expiry: expiry)
+        tooltip = Self.tooltip(for: session, expiry: expiry, retention: retention)
+        accessibilityLabel = Self.accessibilityLabel(for: session, expiry: expiry)
     }
 
     static func statusKind(for session: SessionSummary) -> StatusKind {
@@ -46,7 +53,13 @@ struct SessionRowPresentation {
         return session.isArchive ? .archive : .transcript
     }
 
-    static func subtitle(for session: SessionSummary, statusKind: StatusKind) -> String {
+    /// `expiry` only shows when it is close: a date weeks away is not something to act on, and
+    /// printing it on every row would bury the ones that matter.
+    static func subtitle(
+        for session: SessionSummary,
+        statusKind: StatusKind,
+        expiry: TranscriptExpiry? = nil
+    ) -> String {
         var parts: [String] = [session.projectLabel]
 
         if session.promptCount > 0 {
@@ -69,6 +82,9 @@ struct SessionRowPresentation {
         // The main branch carries no information; only a branch being worked on is shown.
         if let branch = session.gitBranch, !Self.uninterestingBranches.contains(branch) {
             parts.append(branch)
+        }
+        if let expiry, expiry.isSoon {
+            parts.append(expiry.label)
         }
         return parts.joined(separator: " · ")
     }
@@ -96,7 +112,7 @@ struct SessionRowPresentation {
     /// user reads once and then ignores; read aloud on every row they would bury the content. This
     /// is the facts only, in the order they matter: what it is about, where, how much, and whether
     /// it is running.
-    static func accessibilityLabel(for session: SessionSummary) -> String {
+    static func accessibilityLabel(for session: SessionSummary, expiry: TranscriptExpiry? = nil) -> String {
         var parts = [session.displayTitle, session.projectLabel]
 
         switch statusKind(for: session) {
@@ -114,11 +130,23 @@ struct SessionRowPresentation {
         }
         if session.isFavorite { parts.append("favorite") }
         if session.isRenamed { parts.append("renamed in Chatbrain") }
+        if let expiry, expiry.isSoon { parts.append("transcript \(expiry.label)") }
 
         return parts.joined(separator: ", ")
     }
 
-    static func tooltip(for session: SessionSummary) -> String {
+    /// What the expiry means and what to do about it. Only on rows inside the warning window —
+    /// the subtitle says *when*, this says *why* and *how to stop it*.
+    static func expiryHint(_ expiry: TranscriptExpiry, retention: TranscriptRetention) -> String {
+        "Claude Code deletes transcripts \(retention.periodDays) days after their last activity; "
+            + "this one \(expiry.label). Resuming it resets the clock."
+    }
+
+    static func tooltip(
+        for session: SessionSummary,
+        expiry: TranscriptExpiry? = nil,
+        retention: TranscriptRetention = .standard
+    ) -> String {
         var lines = [session.displayTitle]
         if let path = session.projectPath { lines.append(path) }
         if session.isArchive {
@@ -126,6 +154,9 @@ struct SessionRowPresentation {
         }
         if session.isPartialScan {
             lines.append("Large file: only the head and tail were scanned.")
+        }
+        if let expiry, expiry.isSoon {
+            lines.append(expiryHint(expiry, retention: retention))
         }
         lines.append(clickHint)
         lines.append(doubleClickHint)
