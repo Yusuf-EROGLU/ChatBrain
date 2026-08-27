@@ -88,7 +88,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**447 tests**, no network access, no writes outside temporary directories.
+**448 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -187,6 +187,13 @@ So the clock is the file's modification date, and **resuming a session resets it
 lists the sessions with seven days or fewer left, each row saying `expires in N days` (rounded
 down, so it never promises time that is not there), and a double click on any of them buys another
 30 days. The setting is read once at launch and never written.
+
+This is not inferred from the survivors alone — it is what Claude Code 2.1.247's own cleanup does:
+the cutoff is `now − cleanupPeriodDays × 24 h`, a transcript goes when its `stat().mtime` is older
+than that, and nothing reads the file's contents to decide. Two consequences: **`cleanupPeriodDays:
+0` switches the cleanup off entirely**, so with it set nothing expires and the ⌛ button never
+appears; and a session's `<sessionId>/` side folder (tool results, subagent transcripts) is swept
+file by file on the same rule, so keeping the transcript alive does not keep old tool output.
 
 ### Starting a new session
 
