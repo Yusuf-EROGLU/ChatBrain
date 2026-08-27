@@ -45,6 +45,9 @@ ones with a full transcript and the ones only the prompt history remembers.
   `ı`/`İ` are folded correctly, which `remove_diacritics` cannot do.
 - **Live sessions** appear with a pulsing dot while Claude Code is mid-turn, and a filter button
   narrows the list to just those.
+- **Expiring sessions** — Claude Code deletes a transcript 30 days after its last activity. A
+  filter button shows the sessions inside the last week of that window, each row saying how many
+  days are left, so the ones worth keeping can be resumed (which resets the clock) before they go.
 - **One click copies the resume command**, a double click **opens the session in a terminal**.
 - **Start a new session** in the selected project's folder, straight from the list.
 - **Favorites** — star the sessions you keep coming back to and filter to just those.
@@ -83,7 +86,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**427 tests**, no network access, no writes outside temporary directories.
+**447 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -162,10 +165,26 @@ renamed) rather than the tooltip text, whose click hints are useful once and noi
 
 Type in the search field to match titles, project names, branches and **every prompt** in every
 session. The ● button restricts the list to the sessions running right now, the ★ button to
-favorites, and the project menu to one project; all four compose.
+favorites, the ⌛ button to the sessions whose transcript is about to be deleted, and the project
+menu to one project; all five compose.
 
-The ● button is hidden when nothing is running — a control that can only ever empty the list is
-worse than no control, and unlike favorites there is no way to create a running session on demand.
+The ● and ⌛ buttons are hidden when they have nothing to show — a control that can only ever empty
+the list is worse than no control, and unlike favorites there is no way to create a running or an
+expiring session on demand.
+
+### Keeping a session alive
+
+Claude Code deletes a transcript **`cleanupPeriodDays` after its last activity** — 30 days unless
+`~/.claude/settings.json` says otherwise — not after it was created. Measured on 2026-08-27: two
+transcripts created in early June, 84 and 83 days old, had survived that morning's cleanup because
+they had been resumed since, while every transcript on disk had been modified within the last 30
+days. Only the transcript goes; the prompts stay in `history.jsonl` and the session lives on as an
+archived `○` row, without replies, recaps or durations.
+
+So the clock is the file's modification date, and **resuming a session resets it**. The ⌛ filter
+lists the sessions with seven days or fewer left, each row saying `expires in N days` (rounded
+down, so it never promises time that is not there), and a double click on any of them buys another
+30 days. The setting is read once at launch and never written.
 
 ### Starting a new session
 
@@ -201,7 +220,8 @@ picked a project would read as a bug.
 ~/.claude/
 ├── projects/<encoded-cwd>/<sessionId>.jsonl   the transcripts        → TranscriptParser
 ├── history.jsonl                              every prompt ever sent → HistoryIndex
-└── sessions/<pid>.json                        what is running now    → LiveSessions
+├── sessions/<pid>.json                        what is running now    → LiveSessions
+└── settings.json                              cleanupPeriodDays      → TranscriptRetention
                         │
                         ▼
               SessionIndexBuilder ──── merges the three, reuses unchanged rows from the cache
@@ -243,6 +263,7 @@ Every trap it has to handle is documented next to the code that handles it:
 | Recovering sessions whose transcript was deleted | `Parsing/HistoryIndex.swift` |
 | The caching trap in `URL.resourceValues` | `Parsing/FileStamp.swift` |
 | Turkish search folding (ı/İ/ğ/ş/ç/ö/ü) | `Model/SearchFold.swift` |
+| When a transcript is deleted, and why the clock is the modification date | `Model/TranscriptRetention.swift` |
 | Turning user input into FTS5 syntax | `Store/FTSQuery.swift` |
 | Cache validity and the two-stage launch | `Store/SessionCache.swift` |
 | Why favorites and names live in their own tables | `Store/SessionCache.swift` |

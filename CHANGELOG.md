@@ -11,6 +11,8 @@ First public version. Everything below is the initial feature set rather than a 
 - Search across every prompt in every session (SQLite FTS5), with Turkish-aware folding: `guncelle`
   finds `güncelle`, `arastir` finds `araştır`.
 - Filters for running sessions, favourites and project, all composable.
+- A filter for the sessions whose transcript Claude Code will delete within a week, with the days
+  left on each row — resume one to keep it.
 - Live sessions marked with a pulsing dot, verified against the process that claims them.
 
 ### Getting back in
