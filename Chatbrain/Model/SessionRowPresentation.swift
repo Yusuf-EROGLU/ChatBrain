@@ -138,7 +138,9 @@ struct SessionRowPresentation {
     /// What the expiry means and what to do about it. Only on rows inside the warning window —
     /// the subtitle says *when*, this says *why* and *how to stop it*.
     static func expiryHint(_ expiry: TranscriptExpiry, retention: TranscriptRetention) -> String {
-        "Claude Code deletes transcripts \(retention.periodDays) days after their last activity; "
+        // An expiry only exists when the cleanup is on, so the period is there to print.
+        let days = retention.periodDays ?? TranscriptRetention.defaultPeriodDays
+        return "Claude Code deletes transcripts \(days) days after their last activity; "
             + "this one \(expiry.label). Resuming it resets the clock."
     }
 

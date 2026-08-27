@@ -57,8 +57,12 @@ enum RowsReport {
         print("=== ROW INTERACTION ===")
         print("click : copy the resume command")
         print("★     : toggle favorite")
-        print("⌛    : transcript is deleted within \(TranscriptRetention.warningDays) days "
-              + "(\(retention.periodDays) days after last activity) — resuming it resets the clock")
+        if let periodDays = retention.periodDays {
+            print("⌛    : transcript is deleted within \(TranscriptRetention.warningDays) days "
+                  + "(\(periodDays) days after last activity) — resuming it resets the clock")
+        } else {
+            print("⌛    : never shown — cleanupPeriodDays is 0, Claude Code deletes no transcripts")
+        }
         print("✎     : renamed by the user (name stored in Chatbrain, not in ~/.claude)")
         print("⋯     : details, rename, project folder, reveal transcript, favorite")
         print("")

@@ -79,20 +79,28 @@ final class TranscriptRetentionTests: XCTestCase {
 
     func testPeriodIsReadFromSettings() {
         let data = Data(#"{"cleanupPeriodDays": 90, "model": "x"}"#.utf8)
-        XCTAssertEqual(TranscriptRetention.periodDays(inSettings: data), 90)
+        XCTAssertEqual(TranscriptRetention.fromSettings(data)?.periodDays, 90)
+    }
+
+    /// Read from Claude Code's own cleanup: a period of zero returns before touching any file.
+    func testZeroSwitchesTheCleanupOff() throws {
+        let retention = try XCTUnwrap(TranscriptRetention.fromSettings(Data(#"{"cleanupPeriodDays": 0}"#.utf8)))
+        XCTAssertEqual(retention, .disabled)
+        XCTAssertTrue(retention.isDisabled)
+        XCTAssertNil(retention.expiry(of: SessionFactory.make(fileModified: daysAgo(400)), now: now),
+                     "nothing expires when nothing is deleted")
     }
 
     func testMissingOrUnusableValuesFallBackToTheDefault() {
         for json in [
             #"{"model": "x"}"#,
             #"{"cleanupPeriodDays": "30"}"#,
-            #"{"cleanupPeriodDays": 0}"#,
             #"{"cleanupPeriodDays": -5}"#,
             #"{"cleanupPeriodDays": 2.5}"#,
             #"not json"#,
             #"[1, 2]"#,
         ] {
-            XCTAssertNil(TranscriptRetention.periodDays(inSettings: Data(json.utf8)), json)
+            XCTAssertNil(TranscriptRetention.fromSettings(Data(json.utf8)), json)
         }
     }
 

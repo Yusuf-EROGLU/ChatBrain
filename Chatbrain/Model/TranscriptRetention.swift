@@ -14,9 +14,14 @@ import Foundation
 ///
 /// The period is read from `~/.claude/settings.json`. Nothing is written there; when the key is
 /// absent or unusable Claude Code's own default of 30 days applies.
+///
+/// Read from Claude Code 2.1.247 itself, not guessed: the cutoff is `now − cleanupPeriodDays × 24 h`,
+/// a transcript is deleted when its `stat().mtime` is older than that, and **`cleanupPeriodDays: 0`
+/// switches the cleanup off** — the sweep returns before looking at a single file.
 struct TranscriptRetention: Equatable {
-    /// Days of inactivity after which Claude Code deletes the transcript.
-    let periodDays: Int
+    /// Days of inactivity after which Claude Code deletes the transcript. `nil` when the cleanup
+    /// is switched off, in which case nothing ever expires.
+    let periodDays: Int?
 
     /// Claude Code's default when `cleanupPeriodDays` is not set.
     static let defaultPeriodDays = 30
@@ -29,37 +34,43 @@ struct TranscriptRetention: Equatable {
 
     /// The retention with no settings file at all.
     static let standard = TranscriptRetention(periodDays: defaultPeriodDays)
+    /// `cleanupPeriodDays: 0` — Claude Code never deletes a transcript.
+    static let disabled = TranscriptRetention(periodDays: nil)
+
+    var isDisabled: Bool { periodDays == nil }
 
     // MARK: - Reading the setting
 
     /// Reads `cleanupPeriodDays` from the user's settings file, falling back to the default.
     static func load(paths: ClaudePaths) -> TranscriptRetention {
         guard let data = try? Data(contentsOf: paths.settingsFile),
-              let days = periodDays(inSettings: data)
+              let retention = fromSettings(data)
         else { return .standard }
-        return TranscriptRetention(periodDays: days)
+        return retention
     }
 
-    /// The value of `cleanupPeriodDays` in a settings file, if it is a usable one.
+    /// The retention a settings file asks for, or `nil` when it does not set one.
     ///
-    /// Anything that is not a positive whole number is treated as unset. Claude Code's own
-    /// handling of odd values (zero, negative, fractional) is not documented, and guessing it
-    /// wrong would either hide every warning or fire all of them.
-    static func periodDays(inSettings data: Data) -> Int? {
+    /// Zero is the documented-in-code way to switch the cleanup off. Anything else that is not a
+    /// positive whole number is treated as unset: Claude Code validates its settings and skips the
+    /// cleanup when they fail, so there is nothing sensible to warn about.
+    static func fromSettings(_ data: Data) -> TranscriptRetention? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let number = object["cleanupPeriodDays"] as? NSNumber
         else { return nil }
         let value = number.doubleValue
+        if value == 0 { return .disabled }
         guard value >= 1, value == value.rounded() else { return nil }
-        return Int(value)
+        return TranscriptRetention(periodDays: Int(value))
     }
 
     // MARK: - Expiry of one session
 
     /// When this session's transcript is due to be deleted, or `nil` if there is nothing to
-    /// delete — the session is archive-only, or its modification date is unknown.
+    /// delete — the cleanup is off, the session is archive-only, or its modification date is
+    /// unknown.
     func expiry(of session: SessionSummary, now: Date) -> TranscriptExpiry? {
-        guard !session.isArchive, let modified = session.fileModified else { return nil }
+        guard let periodDays, !session.isArchive, let modified = session.fileModified else { return nil }
         let date = modified.addingTimeInterval(TimeInterval(periodDays) * TranscriptExpiry.day)
         return TranscriptExpiry(date: date, now: now)
     }
