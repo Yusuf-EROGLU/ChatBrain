@@ -483,7 +483,7 @@ enum TerminalTest {
         try? FileManager.default.removeItem(at: marker)
 
         let body = """
-            #!/bin/zsh
+            #!/bin/zsh -il
             # Chatbrain self-test. Writes one line and exits; this window closes itself.
             echo "Chatbrain --termtest: a terminal ran this script."
             { echo "ran"; echo "pwd=$PWD"; echo "claude=$(command -v claude || echo NOTFOUND)"; } \

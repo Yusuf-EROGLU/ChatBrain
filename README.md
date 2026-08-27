@@ -409,9 +409,11 @@ deliberately avoided: Apple Events need Automation consent, which is a TCC promp
 signature, and an ad-hoc signature changes on every build, so the prompt would return every time.
 
 The script runs `session.resumeCommand` **verbatim**, which keeps a promise worth having: what a
-double click runs is character for character what a single click copies. Measured on both routes
-below: the script inherits a PATH that has been through `.zprofile` and `.zshrc` and finds `claude`
-without the app having to locate the binary. When the session ends the script hands the window to an
+double click runs is character for character what a single click copies. Its shebang is
+`#!/bin/zsh -il`: a login, interactive shell reads `.zprofile` and `.zshrc`, so `claude` is found
+without the app having to locate the binary. A plain `#!/bin/zsh` inherits the app's own PATH
+instead — and an app opened from Finder or the Dock has the bare system PATH, which does not include
+the `~/.local/bin` that Claude Code's native installer uses. When the session ends the script hands the window to an
 interactive shell rather than leaving a dead "[Process completed]" behind — which also keeps an error
 from the command above readable.
 

@@ -22,8 +22,8 @@ import UniformTypeIdentifiers
 /// so that prompt would come back every time — and a stuck TCC prompt has already cost this
 /// project an eight-minute hang once.
 ///
-/// Measured on this machine, on both routes: the script inherits a PATH that has been through
-/// `.zprofile` and `.zshrc`, so `claude` is found without Chatbrain having to locate the binary.
+/// The script runs under `zsh -il`, so `.zprofile` and `.zshrc` are read and `claude` is found
+/// without Chatbrain having to locate the binary — see `script(running:describedAs:note:)`.
 struct TerminalLauncher {
     enum Failure: Error, Equatable {
         /// The session id would land unquoted in the script, and it holds characters a shell
@@ -265,9 +265,14 @@ struct TerminalLauncher {
         "cd \(SessionSummary.shellQuoted(path)) && claude"
     }
 
+    /// `-il` makes the script run as a login **and** interactive shell, so `.zprofile` and `.zshrc`
+    /// are read before the command. Without it the script inherits whatever PATH the app itself
+    /// had — and an app opened from Finder or the Dock has the bare system PATH. Claude Code's
+    /// native installer puts `claude` in `~/.local/bin` and adds that folder to PATH in `.zshrc`
+    /// only, so a plain `#!/bin/zsh` ends in `command not found: claude`.
     private static func script(running command: String, describedAs purpose: String, note: String) -> String {
         """
-        #!/bin/zsh
+        #!/bin/zsh -il
         # Written by Chatbrain. \(purpose) Safe to delete.
         # \(singleLine(note))
 

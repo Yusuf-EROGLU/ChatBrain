@@ -107,7 +107,8 @@ final class TerminalLaunchTests: XCTestCase {
 
         XCTAssertTrue(script.contains(session.resumeCommand),
                       "the script must run the same command the clipboard gets")
-        XCTAssertTrue(script.hasPrefix("#!/bin/zsh\n"))
+        XCTAssertTrue(script.hasPrefix("#!/bin/zsh -il\n"),
+                      "login + interactive, so .zprofile/.zshrc put claude on PATH")
     }
 
     /// Quoting is inherited from `resumeCommand`, so a path with spaces stays one argument.
@@ -574,7 +575,8 @@ final class TerminalLaunchTests: XCTestCase {
         XCTAssertTrue(script.contains("cd /Users/x/Desktop/Proje && claude"))
         // No --resume: this is a new session, not a continuation of one.
         XCTAssertFalse(script.contains("--resume"))
-        XCTAssertTrue(script.hasPrefix("#!/bin/zsh\n"))
+        XCTAssertTrue(script.hasPrefix("#!/bin/zsh -il\n"),
+                      "login + interactive, so .zprofile/.zshrc put claude on PATH")
     }
 
     func testNewSessionQuotesAwkwardFolders() {
