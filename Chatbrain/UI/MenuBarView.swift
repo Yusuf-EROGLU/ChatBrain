@@ -523,11 +523,16 @@ private struct ProjectFilterMenu: View {
                 Text(store.projectFilter ?? "Project")
                     .font(.system(size: 11))
                     .lineLimit(1)
+                    // Capped and middle-truncated so a long disambiguated label
+                    // ("Yousician-App/YousicianCore") stops at a fixed width and keeps both the
+                    // distinguishing parent and the repo name, instead of `fixedSize` forcing the
+                    // button wide enough to overlap the favorites count next to it.
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 120)
             }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .frame(maxWidth: 150)
         .accessibilityLabel("Filter by project")
         .accessibilityValue(store.projectFilter ?? "all projects")
     }
