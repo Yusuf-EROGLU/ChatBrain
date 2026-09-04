@@ -692,7 +692,10 @@ final class TerminalLaunchTests: XCTestCase {
     /// The label is the last path component, so two projects in different parents share it. The
     /// button offers both instead of guessing.
     @MainActor
-    func testTwoFoldersWithTheSameNameAreBothOffered() throws {
+    /// Two folders that share a last component are no longer merged under one ambiguous "Core"
+    /// entry with a folder menu — the disambiguator splits them into separate projects
+    /// ("a/Core", "b/Core"), and each starts a new session in its own folder.
+    func testTwoFoldersWithTheSameNameBecomeSeparateProjects() throws {
         let recorder = OpenRecorder()
         let first = directory.appendingPathComponent("a/Core", isDirectory: true)
         let second = directory.appendingPathComponent("b/Core", isDirectory: true)
@@ -706,11 +709,13 @@ final class TerminalLaunchTests: XCTestCase {
             SessionFactory.make(id: "newer", projectPath: second.path, projectLabel: "Core",
                                 endedAt: Date(timeIntervalSince1970: 2000)),
         ], recorder: recorder)
-        store.projectFilter = "Core"
 
-        let target = try XCTUnwrap(store.newSessionTarget)
-        XCTAssertEqual(target.directories, [second.path, first.path],
-                       "the most recently used folder comes first")
+        XCTAssertEqual(Set(store.projectOptions.map(\.label)), ["a/Core", "b/Core"])
+
+        store.projectFilter = "b/Core"
+        XCTAssertEqual(try XCTUnwrap(store.newSessionTarget).directories, [second.path])
+        store.projectFilter = "a/Core"
+        XCTAssertEqual(try XCTUnwrap(store.newSessionTarget).directories, [first.path])
     }
 
     @MainActor
