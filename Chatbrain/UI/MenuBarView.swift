@@ -229,8 +229,11 @@ private struct SessionList: View {
                                     onToggleFavorite: { store.toggleFavorite(session.id) },
                                     onBeginRename: { store.beginRename(session.id) },
                                     onResetName: { store.resetName(for: session.id) },
+                                    onChangeProjectFolder: { store.beginEditProjectFolder(session.id) },
+                                    onResetProjectFolder: { store.resetProjectFolder(for: session.id) },
                                     notice: store.notice(for: session.id),
                                     isRenaming: store.isRenaming(session.id),
+                                    isEditingProjectFolder: store.isEditingProjectFolder(session.id),
                                     isSelected: store.selectedSessionId == session.id
                                 )
                                 .id(session.id)

@@ -60,7 +60,7 @@ struct SessionRowPresentation {
         statusKind: StatusKind,
         expiry: TranscriptExpiry? = nil
     ) -> String {
-        var parts: [String] = [session.projectLabel]
+        var parts: [String] = [session.displayProjectLabel]
 
         if session.promptCount > 0 {
             parts.append(session.promptCount == 1 ? "1 prompt" : "\(session.promptCount) prompts")
@@ -113,7 +113,7 @@ struct SessionRowPresentation {
     /// is the facts only, in the order they matter: what it is about, where, how much, and whether
     /// it is running.
     static func accessibilityLabel(for session: SessionSummary, expiry: TranscriptExpiry? = nil) -> String {
-        var parts = [session.displayTitle, session.projectLabel]
+        var parts = [session.displayTitle, session.displayProjectLabel]
 
         switch statusKind(for: session) {
         case .liveBusy: parts.append("running, working")
@@ -130,6 +130,7 @@ struct SessionRowPresentation {
         }
         if session.isFavorite { parts.append("favorite") }
         if session.isRenamed { parts.append("renamed in Chatbrain") }
+        if session.isProjectMoved { parts.append("project folder changed in Chatbrain") }
         if let expiry, expiry.isSoon { parts.append("transcript \(expiry.label)") }
 
         return parts.joined(separator: ", ")
@@ -159,6 +160,13 @@ struct SessionRowPresentation {
         }
         if let expiry, expiry.isSoon {
             lines.append(expiryHint(expiry, retention: retention))
+        }
+        if session.isProjectMoved {
+            if let original = session.originalProjectPath {
+                lines.append("Project folder set in Chatbrain (transcript records \(original)).")
+            } else {
+                lines.append("Project folder set in Chatbrain.")
+            }
         }
         lines.append(clickHint)
         lines.append(doubleClickHint)

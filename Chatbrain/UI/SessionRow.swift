@@ -25,10 +25,14 @@ struct SessionListItem: View {
     let onToggleFavorite: () -> Void
     let onBeginRename: () -> Void
     let onResetName: () -> Void
+    let onChangeProjectFolder: () -> Void
+    let onResetProjectFolder: () -> Void
     /// A short-lived notice to show in place of the subtitle, if any.
     let notice: SessionStore.RowNotice?
     /// This row is being renamed; it shows a text field instead of the title.
     let isRenaming: Bool
+    /// This row's project folder is being edited; it shows a path field instead of the title.
+    let isEditingProjectFolder: Bool
     /// The keyboard is on this row.
     let isSelected: Bool
 
@@ -40,6 +44,8 @@ struct SessionListItem: View {
                 // No enclosing button while editing: a `TextField` inside a `Button` label never
                 // receives keystrokes.
                 RenameField(session: session, timeLabel: timeLabel)
+            } else if isEditingProjectFolder {
+                RowProjectField(session: session, timeLabel: timeLabel)
             } else {
                 Button {
                     // Read inside the action, where the click being dispatched is still current.
@@ -72,7 +78,9 @@ struct SessionListItem: View {
                     onOpenInTerminal: onOpenInTerminal,
                     onToggleFavorite: onToggleFavorite,
                     onBeginRename: onBeginRename,
-                    onResetName: onResetName
+                    onResetName: onResetName,
+                    onChangeProjectFolder: onChangeProjectFolder,
+                    onResetProjectFolder: onResetProjectFolder
                 )
             }
         }
@@ -132,6 +140,8 @@ struct RowActionsMenu: View {
     let onToggleFavorite: () -> Void
     let onBeginRename: () -> Void
     let onResetName: () -> Void
+    let onChangeProjectFolder: () -> Void
+    let onResetProjectFolder: () -> Void
 
     var body: some View {
         Menu {
@@ -139,6 +149,14 @@ struct RowActionsMenu: View {
             Button("Rename…", systemImage: "pencil", action: onBeginRename)
             if session.isRenamed {
                 Button("Reset name", systemImage: "arrow.uturn.backward", action: onResetName)
+            }
+            // Reassign the project folder — for a session whose repo was moved. The label says
+            // "folder" rather than "path" because that is what the user chose in Finder.
+            if session.projectPath != nil {
+                Button("Change project folder…", systemImage: "folder.badge.gearshape", action: onChangeProjectFolder)
+                if session.isProjectMoved {
+                    Button("Reset project folder", systemImage: "arrow.uturn.backward", action: onResetProjectFolder)
+                }
             }
 
             Divider()
@@ -323,6 +341,14 @@ struct SessionRow: View {
                     .foregroundStyle(.tertiary)
                     .padding(.top, 3)
             }
+            if session.isProjectMoved {
+                // Marks a row whose project folder was reassigned in Chatbrain.
+                Image(systemName: "folder")
+                    .font(.system(size: 8))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 3)
+                    .help("Project folder changed in Chatbrain")
+            }
 
             Text(presentation.timeLabel)
                 .font(.system(size: 11))
@@ -368,3 +394,57 @@ struct SessionStatusDot: View {
         .frame(width: diameter, height: diameter)
     }
 }
+
+
+/// Inline project-folder editor, in place of the row's title. Mirrors `RenameField`.
+///
+/// The move is metadata inside Chatbrain — the transcript on disk is never touched — so the hint
+/// says what actually happens. Enter commits, Escape cancels, an empty field resets to the folder
+/// the transcript records.
+private struct RowProjectField: View {
+    let session: SessionSummary
+    let timeLabel: SessionTimeLabel
+
+    @Environment(SessionStore.self) private var store
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            SessionStatusDot(kind: SessionRowPresentation.statusKind(for: session))
+                .padding(.top, 4)
+
+            VStack(alignment: .leading, spacing: 2) {
+                TextField(
+                    "Project folder path",
+                    text: Binding(get: { store.projectDraft }, set: { store.projectDraft = $0 })
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, design: .monospaced))
+                .focused($isFocused)
+                .onSubmit { store.commitEditProjectFolder() }
+                .onExitCommand { store.cancelEditProjectFolder() }
+                .onAppear { isFocused = true }
+                .onChange(of: isFocused) { _, focused in
+                    if !focused { store.commitEditProjectFolder() }
+                }
+
+                Text("Enter to move · Esc to cancel · empty resets to the recorded folder")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            Text(timeLabel.text(for: session))
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .padding(.top, 1)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .padding(.vertical, 5)
+    }
+}
+

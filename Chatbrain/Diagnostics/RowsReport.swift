@@ -11,7 +11,9 @@ enum RowsReport {
             exit(1)
         }
 
-        let index = SessionIndexBuilder.build(paths: paths, cache: SessionCache.open())
+        var built = SessionIndexBuilder.build(paths: paths, cache: SessionCache.open())
+        ProjectDisambiguator.stamp(&built.sessions)
+        let index = built
         let groups = SessionGrouper().group(index.sessions)
         let timeLabel = SessionTimeLabel()
         let retention = TranscriptRetention.load(paths: paths)

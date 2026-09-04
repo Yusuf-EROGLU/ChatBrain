@@ -12,6 +12,11 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var isError = false
 
+    // Project-folder move form.
+    @State private var moveSource: String?
+    @State private var moveTarget = ""
+    @State private var moveMessage: String?
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -20,6 +25,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     apiKeySection
                     modelSection
+                    projectFoldersSection
                     privacySection
                     diagnosticsSection
                 }
@@ -216,6 +222,116 @@ struct SettingsView: View {
     }
 
     private var cacheDirectory: URL { SessionCache.defaultDirectory() }
+
+    // MARK: - Project folders
+
+    /// Reassign a moved repo's old sessions to its new folder, in bulk. The per-session version
+    /// lives in the row's ⋯ menu; this is the "I moved the whole thing" case.
+    private var projectFoldersSection: some View {
+        let locations = store.projectLocations
+        let moved = locations.filter(\.isMoved)
+        return VStack(alignment: .leading, spacing: 7) {
+            SectionTitle("Project folders")
+
+            Text("Moved a repo? Point its old sessions at the new folder. Only what Chatbrain shows "
+                 + "and the folder a resume opens change — nothing is written under ~/.claude.")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if locations.isEmpty {
+                Text("No projects yet.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+            } else {
+                Menu {
+                    ForEach(locations) { location in
+                        Button {
+                            moveSource = location.path
+                            moveTarget = location.path
+                            moveMessage = nil
+                        } label: {
+                            Text("\(location.label)  (\(location.count))  —  \(location.path)")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder").font(.system(size: 10))
+                        Text(sourceLabel(locations)).font(.system(size: 11)).lineLimit(1)
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
+                TextField("New folder path", text: $moveTarget)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                    .disabled(moveSource == nil)
+                    .onSubmit(performMove)
+
+                HStack(spacing: 8) {
+                    Button("Move", action: performMove)
+                        .disabled(!canMove)
+                    if let moveMessage {
+                        Text(moveMessage)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.green)
+                    }
+                }
+                .controlSize(.small)
+            }
+
+            if !moved.isEmpty {
+                Divider().padding(.vertical, 2)
+                Text("Moved")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(.secondary)
+                ForEach(moved) { location in
+                    HStack(alignment: .top, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(location.label)  (\(location.movedCount))")
+                                .font(.system(size: 11))
+                            if let was = location.originalPaths.first {
+                                Text("was \(was)")
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        Spacer()
+                        Button("Reset") {
+                            _ = store.resetProject(at: location.path)
+                            moveMessage = nil
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+
+    private var canMove: Bool {
+        guard let moveSource else { return false }
+        let target = moveTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !target.isEmpty && target != moveSource
+    }
+
+    private func sourceLabel(_ locations: [ProjectLocation]) -> String {
+        if let moveSource, let location = locations.first(where: { $0.path == moveSource }) {
+            return "\(location.label)  (\(location.count))"
+        }
+        return "Choose a project…"
+    }
+
+    private func performMove() {
+        guard let source = moveSource, canMove else { return }
+        let moved = store.moveProject(from: source, to: moveTarget.trimmingCharacters(in: .whitespacesAndNewlines))
+        moveMessage = moved > 0 ? "Moved \(moved) session\(moved == 1 ? "" : "s")." : "Nothing moved."
+        moveSource = nil
+        moveTarget = ""
+    }
 
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 7) {

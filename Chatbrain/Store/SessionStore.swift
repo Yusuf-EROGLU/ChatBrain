@@ -46,6 +46,20 @@ struct ProjectFilterOption: Identifiable, Hashable {
     let count: Int
 }
 
+/// A distinct project folder in the list — for the Settings "Project folders" section.
+struct ProjectLocation: Identifiable, Equatable {
+    var id: String { path }
+    let path: String
+    let label: String
+    var count: Int
+    /// How many sessions here were reassigned by the user.
+    var movedCount: Int
+    /// The derived folders those reassigned sessions came from.
+    var originalPaths: [String]
+
+    var isMoved: Bool { movedCount > 0 }
+}
+
 /// The single source feeding the list.
 ///
 /// Launch happens in two stages: the cached rows are shown immediately, the full scan runs in
@@ -285,6 +299,7 @@ final class SessionStore {
                     updated.live = live[session.id]
                     return updated
                 }
+                applyProjectOverridesAndStamp(&allSessions)
                 state = .loaded
                 isRefreshing = true
                 firstPaintSource = .cache
@@ -340,6 +355,7 @@ final class SessionStore {
 
     private func apply(_ index: SessionIndex, claudeExists: Bool) {
         allSessions = index.sessions
+        applyProjectOverridesAndStamp(&allSessions)
         stats = IndexStats(index)
         lastLoadedAt = Date()
         isRefreshing = false
@@ -408,7 +424,7 @@ final class SessionStore {
             result = result.filter { expiring.contains($0.id) }
         }
         if let projectFilter {
-            result = result.filter { $0.projectLabel == projectFilter }
+            result = result.filter { $0.displayProjectLabel == projectFilter }
         }
         if let searchMatchIds {
             result = result.filter { searchMatchIds.contains($0.id) }
@@ -471,7 +487,7 @@ final class SessionStore {
 
     /// Projects for the filter menu — the one with the most sessions first.
     var projectOptions: [ProjectFilterOption] {
-        Dictionary(grouping: allSessions, by: \.projectLabel)
+        Dictionary(grouping: allSessions, by: \.displayProjectLabel)
             .map { ProjectFilterOption(label: $0.key, count: $0.value.count) }
             .sorted { lhs, rhs in
                 lhs.count != rhs.count ? lhs.count > rhs.count : lhs.label < rhs.label
@@ -611,7 +627,7 @@ final class SessionStore {
 
         // Newest session first, so the folder the user worked in most recently comes first.
         let matching = allSessions
-            .filter { $0.projectLabel == projectFilter }
+            .filter { $0.displayProjectLabel == projectFilter }
             .sorted { $0.sortDate > $1.sortDate }
 
         var seen: Set<String> = []
@@ -710,6 +726,12 @@ final class SessionStore {
     /// The text field's working value while editing.
     var renameDraft = ""
 
+    /// The session whose project folder is being edited inline, if any. Parallel to renaming
+    /// rather than a shared mode, so it never interferes with a rename in progress.
+    private(set) var editingProjectSessionId: String?
+    /// The path field's working value while editing.
+    var projectDraft = ""
+
     func beginRename(_ sessionId: String) {
         guard let session = allSessions.first(where: { $0.id == sessionId }) else { return }
         renamingSessionId = sessionId
@@ -767,6 +789,132 @@ final class SessionStore {
         renamingSessionId == sessionId
     }
 
+    // MARK: - Project folder reassignment
+
+    /// Applies the stored folder reassignments to a freshly built list, then disambiguates the
+    /// labels. Overrides are applied here, at display time, rather than being baked into the cache
+    /// so the derived folder stays recoverable and a reset needs nothing but clearing the row.
+    private func applyProjectOverridesAndStamp(_ sessions: inout [SessionSummary]) {
+        let overrides = cache?.projectOverrides() ?? [:]
+        if !overrides.isEmpty {
+            for index in sessions.indices {
+                if let path = overrides[sessions[index].id] {
+                    sessions[index].applyProjectOverride(path)
+                }
+            }
+        }
+        ProjectDisambiguator.stamp(&sessions)
+    }
+
+    /// The distinct project folders in the list, most sessions first — for Settings.
+    var projectLocations: [ProjectLocation] {
+        var byPath: [String: ProjectLocation] = [:]
+        var order: [String] = []
+        for session in allSessions {
+            guard let path = session.projectPath?.nilIfEmpty else { continue }
+            if var existing = byPath[path] {
+                existing.count += 1
+                if session.isProjectMoved {
+                    existing.movedCount += 1
+                    if let original = session.originalProjectPath, !existing.originalPaths.contains(original) {
+                        existing.originalPaths.append(original)
+                    }
+                }
+                byPath[path] = existing
+            } else {
+                order.append(path)
+                byPath[path] = ProjectLocation(
+                    path: path,
+                    label: session.displayProjectLabel,
+                    count: 1,
+                    movedCount: session.isProjectMoved ? 1 : 0,
+                    originalPaths: session.isProjectMoved ? [session.originalProjectPath].compactMap { $0 } : []
+                )
+            }
+        }
+        return order.compactMap { byPath[$0] }.sorted { $0.count > $1.count }
+    }
+
+    /// Reassigns one session's project folder. An empty path clears the reassignment.
+    ///
+    /// Applied in memory and persisted, without a rescan — nothing on disk changed. The derived
+    /// folder is preserved in `originalProjectPath`, so a reset restores it with no reparse.
+    func setProjectFolder(_ path: String?, for sessionId: String) {
+        guard let index = allSessions.firstIndex(where: { $0.id == sessionId }) else { return }
+        let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        allSessions[index].applyProjectOverride(trimmed)
+        try? cache?.setProjectOverride(trimmed, for: sessionId)
+        restampAndRecompute()
+    }
+
+    func resetProjectFolder(for sessionId: String) {
+        setProjectFolder(nil, for: sessionId)
+    }
+
+    /// Moves every session currently under `oldPath` to `newPath` — the bulk case after a repo
+    /// move. Returns how many were moved. A no-op when the paths match or `newPath` is empty.
+    @discardableResult
+    func moveProject(from oldPath: String, to newPath: String) -> Int {
+        let target = newPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty, target != oldPath else { return 0 }
+        var moved = 0
+        for index in allSessions.indices where allSessions[index].projectPath == oldPath {
+            allSessions[index].applyProjectOverride(target)
+            try? cache?.setProjectOverride(target, for: allSessions[index].id)
+            moved += 1
+        }
+        if moved > 0 { restampAndRecompute() }
+        return moved
+    }
+
+    /// Clears the reassignment for every moved session currently under `path`, restoring the
+    /// derived folder. Returns how many were reset.
+    @discardableResult
+    func resetProject(at path: String) -> Int {
+        var reset = 0
+        for index in allSessions.indices where allSessions[index].projectPath == path && allSessions[index].isProjectMoved {
+            allSessions[index].applyProjectOverride(nil)
+            try? cache?.setProjectOverride(nil, for: allSessions[index].id)
+            reset += 1
+        }
+        if reset > 0 { restampAndRecompute() }
+        return reset
+    }
+
+    private func restampAndRecompute() {
+        ProjectDisambiguator.stamp(&allSessions)
+        // The selected project filter may now name a group that no longer exists.
+        if let filter = projectFilter, !allSessions.contains(where: { $0.displayProjectLabel == filter }) {
+            projectFilter = nil
+        }
+        computeSearchMatches()
+    }
+
+    // MARK: - Inline project-folder editing
+
+    func beginEditProjectFolder(_ sessionId: String) {
+        guard let session = allSessions.first(where: { $0.id == sessionId }) else { return }
+        // Cancel a rename first: the two inline editors must never both be open on one row.
+        cancelRename()
+        editingProjectSessionId = sessionId
+        projectDraft = session.projectPath ?? ""
+    }
+
+    func cancelEditProjectFolder() {
+        editingProjectSessionId = nil
+        projectDraft = ""
+    }
+
+    func commitEditProjectFolder() {
+        guard let sessionId = editingProjectSessionId else { return }
+        setProjectFolder(projectDraft, for: sessionId)
+        cancelEditProjectFolder()
+    }
+
+    func isEditingProjectFolder(_ sessionId: String) -> Bool {
+        editingProjectSessionId == sessionId
+    }
+
     var renamedSessions: [SessionSummary] {
         allSessions.filter(\.isRenamed)
     }
@@ -816,6 +964,7 @@ final class SessionStore {
     /// For exercising the filter and grouping logic without touching disk.
     func setSessionsForTesting(_ sessions: [SessionSummary]) {
         allSessions = sessions
+        applyProjectOverridesAndStamp(&allSessions)
         state = .loaded
         computeSearchMatches()
     }

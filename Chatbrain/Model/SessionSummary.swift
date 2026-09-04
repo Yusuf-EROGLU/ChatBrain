@@ -24,10 +24,22 @@ struct SessionSummary: Identifiable {
     let id: String
 
     /// Absolute project path, resolved in this order: `cwd` → `history.jsonl.project` →
-    /// folder-name matching.
+    /// folder-name matching. When the user has moved the session (`isProjectMoved`) this holds
+    /// the **new** path; the derived one is kept in `originalProjectPath`.
     var projectPath: String?
-    /// The short project name shown in the list.
+    /// The short project name shown in the list — the last component of `projectPath`.
     var projectLabel: String
+
+    /// The disambiguated label shown when two projects share a last component (e.g. an old and a
+    /// new `YousicianCore`). Empty until stamped across the whole list by `ProjectDisambiguator`;
+    /// `displayProjectLabel` falls back to `projectLabel` until then.
+    var projectDisplayLabel: String = ""
+
+    /// The path the transcript actually records, kept when the user has moved the session so the
+    /// move can be shown ("was …") and undone.
+    var originalProjectPath: String?
+    /// Has the user reassigned this session's project folder inside Chatbrain?
+    var isProjectMoved = false
     /// The transcript file; `nil` for archive sessions.
     var transcriptURL: URL?
 
@@ -86,6 +98,43 @@ struct SessionSummary: Identifiable {
 
     var isLive: Bool { live != nil }
 
+    /// The label to show and group by: the disambiguated one when it has been computed, otherwise
+    /// the plain last-component label.
+    var displayProjectLabel: String { projectDisplayLabel.isEmpty ? projectLabel : projectDisplayLabel }
+
+    /// Reassigns the project folder, or clears the reassignment when `path` is nil/empty.
+    ///
+    /// The derived path is stashed in `originalProjectPath` on the first move so "reset" and the
+    /// "was …" note have something to show; clearing restores it. `projectLabel` and the search
+    /// text follow the new path. `resumeCommand` reads `projectPath`, so the terminal `cd` moves
+    /// with it automatically.
+    mutating func applyProjectOverride(_ path: String?) {
+        let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        guard let trimmed else {
+            if let original = originalProjectPath {
+                projectPath = original
+                projectLabel = Self.label(forPath: original, fallback: projectLabel)
+            }
+            originalProjectPath = nil
+            isProjectMoved = false
+            rebuildSearchBlob()
+            return
+        }
+        if originalProjectPath == nil { originalProjectPath = projectPath }
+        projectPath = trimmed
+        projectLabel = Self.label(forPath: trimmed, fallback: projectLabel)
+        isProjectMoved = true
+        rebuildSearchBlob()
+    }
+
+    /// The short label for a path: the last component, or `~` for the home folder.
+    static func label(forPath path: String, fallback: String) -> String {
+        if path.isEmpty { return fallback }
+        if path == FileManager.default.homeDirectoryForCurrentUser.path { return "~" }
+        let name = (path as NSString).lastPathComponent
+        return name.isEmpty ? path : name
+    }
+
     /// The name to show: what the user typed, otherwise the derived title.
     ///
     /// `title` deliberately keeps holding the **derived** title even after a rename. Stashing the
@@ -121,8 +170,10 @@ struct SessionSummary: Identifiable {
     /// Lives on the session rather than on `SessionDetail`: clicking a row copies this
     /// command, and that must not require parsing the transcript first.
     ///
-    /// `claude --resume` looks the session up in the project directory, so when the path is
-    /// known it is combined with a `cd`.
+    /// `claude --resume <id>` resolves the session globally — measured: a session recorded under
+    /// one project folder resumes from any directory. So the `cd` is not needed to *find* the
+    /// session; it is there to drop the terminal in the project's working directory, and it is what
+    /// carries a reassigned folder (`applyProjectOverride`) through to the resumed session.
     var resumeCommand: String {
         let resume = "claude --resume \(id)"
         guard let projectPath else { return resume }

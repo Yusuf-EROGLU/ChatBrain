@@ -108,10 +108,11 @@ final class SessionCache {
     // MARK: - Schema
 
     private func prepareSchema() throws {
-        // `meta`, `ai_summaries`, `favorites` and `custom_names` are created **outside** the
-        // schema reset. `meta` carries the version; the other three hold data that cannot be
-        // reproduced from local data — summaries that cost money at the API, the favorites the
-        // user marked, and the names the user typed — so they survive a schema version change.
+        // `meta`, `ai_summaries`, `favorites`, `custom_names` and `project_overrides` are created
+        // **outside** the schema reset. `meta` carries the version; the others hold data that
+        // cannot be reproduced from local data — summaries that cost money at the API, the
+        // favorites the user marked, the names the user typed, the folders the user reassigned —
+        // so they survive a schema version change.
         try database.executeScript("""
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
@@ -135,6 +136,14 @@ final class SessionCache {
                 session_id TEXT PRIMARY KEY,
                 name       TEXT NOT NULL,
                 created_at REAL NOT NULL
+            );
+
+            -- Project folders the user reassigned inside Chatbrain (e.g. after moving a repo).
+            -- Keyed by session; the transcript on disk is never touched.
+            CREATE TABLE IF NOT EXISTS project_overrides (
+                session_id   TEXT PRIMARY KEY,
+                project_path TEXT NOT NULL,
+                created_at   REAL NOT NULL
             );
             """)
 
@@ -385,6 +394,40 @@ final class SessionCache {
         return count
     }
 
+    // MARK: - Project overrides
+
+    /// Project folders the user reassigned, keyed by session id.
+    func projectOverrides() -> [String: String] {
+        var result: [String: String] = [:]
+        try? database.query("SELECT session_id, project_path FROM project_overrides") { row in
+            if let id = row.text(0), let path = row.text(1) { result[id] = path }
+        }
+        return result
+    }
+
+    /// Passing `nil` (or an empty path) clears the override and restores the derived folder.
+    func setProjectOverride(_ path: String?, for sessionId: String) throws {
+        let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmed, !trimmed.isEmpty {
+            try database.run(
+                """
+                INSERT INTO project_overrides (session_id, project_path, created_at) VALUES (?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET project_path = excluded.project_path
+                """,
+                [.text(sessionId), .text(trimmed), SQLValue(date: Date())]
+            )
+        } else {
+            try database.run("DELETE FROM project_overrides WHERE session_id = ?", [.text(sessionId)])
+        }
+        try? database.executeScript("PRAGMA wal_checkpoint(TRUNCATE)")
+    }
+
+    func projectOverrideCount() -> Int {
+        var count = 0
+        try? database.query("SELECT COUNT(*) FROM project_overrides") { row in count = row.requiredInt(0) }
+        return count
+    }
+
     // MARK: - AI summaries
 
     /// The cached AI summary. When a `fingerprint` is given, returns `nil` if the input has
@@ -464,9 +507,10 @@ final class SessionCache {
             }
 
             // We don't keep search content for sessions that no longer exist.
-            // `ai_summaries`, `favorites` and `custom_names` are deliberately not pruned: a session can drop out
-            // of the index temporarily (file moved, cleanup), regenerating a summary costs
-            // money, and a favorite was marked on purpose.
+            // `ai_summaries`, `favorites`, `custom_names` and `project_overrides` are deliberately
+            // not pruned: a session can drop out of the index temporarily (file moved, cleanup),
+            // regenerating a summary costs money, and a favorite or a reassigned folder was
+            // decided on purpose.
             try database.run("DELETE FROM sessions_fts WHERE session_id NOT IN (SELECT id FROM sessions)")
 
             if let historyFingerprint {
