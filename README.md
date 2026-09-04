@@ -52,6 +52,8 @@ ones with a full transcript and the ones only the prompt history remembers.
 - **Start a new session** in the selected project's folder, straight from the list.
 - **Favorites** — star the sessions you keep coming back to and filter to just those.
 - **Rename** any session, including archived ones, without touching Claude Code's own records.
+- **Move a project** — reassign a session (or a whole moved repo's worth at once) to its new folder,
+  so old sessions resume in the right place after a move; same-named folders are told apart.
 - **Optional AI summary** through the Anthropic API, one session at a time, only when you ask.
 - **Updates itself live** as you work, via FSEvents.
 
@@ -88,7 +90,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**448 tests**, no network access, no writes outside temporary directories.
+**466 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -213,15 +215,39 @@ selected, because that is the only moment the app knows which folder you mean �
 list spans every project and there would be nothing to pass to `cd`.
 
 The project label is the last path component, so two projects in different parents can share it
-(`~/a/Core` and `~/b/Core`). When that happens the button becomes a menu of the actual folders,
-most recently used first, instead of guessing. If the folder is gone, or was never recorded, the
-button stays visible but disabled and says which of the two it is — silently hiding it after you
-picked a project would read as a bug.
+(`~/a/Core` and `~/b/Core`). When that happens they are told apart by the shortest parent that makes
+them unique (`a/Core`, `b/Core`) rather than merged — see [Moving a project](#moving-a-project).
+
+### Moving a project
+
+Move a repo and its old sessions keep pointing at where they were created: Claude Code freezes the
+first `cwd` into the transcript, so a session started at `~/Desktop/Yousician-App/YousicianCore`
+still lists — and resumes — there even after the folder moves into a monorepo at
+`~/Desktop/yousician/apps/YousicianCore`.
+
+**`⋯ › Change project folder…`** reassigns one session; **Settings › Project folders** moves a whole
+folder's worth at once (pick the old location, type the new path, and every session under it
+follows). The row's resume command then `cd`s to the new folder, the tooltip and grouping show it,
+and a small folder mark and a `⋯ › Reset project folder` remember that it was moved. Nothing is
+written under `~/.claude` — the reassignment lives in Chatbrain's own database, like a rename.
+
+This works because `claude --resume <id>` resolves the session **globally** (measured: a transcript
+filed under one project folder resumes from any directory), so pointing the `cd` at the new folder
+lands you there with the same session. The transcript file itself stays where Claude Code put it;
+only Chatbrain's view of it changes.
+
+**Same-named folders are disambiguated.** A repo can exist in several places at once — an old
+checkout, a worktree, the new monorepo copy, all ending in `YousicianCore`. Rather than collapse
+them into one "YousicianCore" entry, the list shows the shortest distinguishing parent
+(`Yousician-App/YousicianCore`, `WorkTree/YousicianCore`, `apps/YousicianCore`); unique names stay
+short. A moved session is disambiguated against its **new** home, so it groups with the sessions
+already there.
 
 ## Privacy
 
-- **`~/.claude` is only ever read.** Not one line of code writes there. See
-  [Why the rename is not written back](#why-the-rename-is-not-written-back-into-claude).
+- **`~/.claude` is only ever read.** Not one line of code writes there. Renames, favorites and
+  [project-folder reassignments](#moving-a-project) all live in Chatbrain's own database, never in
+  the transcript. See [Why the rename is not written back](#why-the-rename-is-not-written-back-into-claude).
 - **No network by default.** The list, titles and summaries are produced entirely on your machine.
   The only outbound request the app can make is an AI summary you asked for by clicking a button.
 - **No telemetry, no analytics, no crash reporting.**
@@ -256,7 +282,7 @@ picked a project would read as a bug.
 | Layer | Directory | What lives there |
 | --- | --- | --- |
 | Parsing | `Chatbrain/Parsing` | the tolerant JSONL reader, prompt filter, path decoding, live sessions |
-| Model | `Chatbrain/Model` | `SessionSummary`, title resolution, grouping, row presentation, search folding |
+| Model | `Chatbrain/Model` | `SessionSummary`, title resolution, grouping, row presentation, search folding, project-label disambiguation |
 | Store | `Chatbrain/Store` | SQLite cache, FTS5 query building, the observable store, settings |
 | Summarize | `Chatbrain/Summarize` | local summarizer, digest builder, Anthropic client, Keychain |
 | Watch | `Chatbrain/Watch` | the FSEvents watcher |

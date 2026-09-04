@@ -27,7 +27,11 @@ First public version. Everything below is the initial feature set rather than a 
 ### Housekeeping
 - An app icon — the menu bar's brain, large — so Finder and the Gatekeeper dialog no longer show
   the generic one.
-- Renaming, favourites and AI summaries survive a schema reset; they cannot be re-derived.
+- Move a project: reassign a session, or a whole moved repo's sessions at once, to a new folder —
+  the resume command follows, and same-named folders are disambiguated by their parent. Stored in
+  Chatbrain's own database, never written under `~/.claude`.
+- Renaming, favourites, AI summaries and project moves survive a schema reset; they cannot be
+  re-derived.
 - The app says so when the cache is unavailable or unwritable, rather than degrading silently.
 - Keyboard navigation and accessibility labels throughout.
 - The cache and the launch scripts are owner-only on disk — `0600` in `0700` folders, sidecars
