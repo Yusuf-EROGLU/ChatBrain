@@ -184,6 +184,38 @@ final class RenameTests: XCTestCase {
         return store
     }
 
+    /// A live session fires a rescan about once a second. If that rebuilt the list under the open
+    /// rename field, the field's focus-loss commit would fire on the half-typed draft and the
+    /// rename would appear to do nothing. The refresh must be held until the edit ends.
+    @MainActor
+    func testRefreshIsHeldWhileRenamingThenRunsAfter() async {
+        let store = makeStore([SessionFactory.make(id: "s1", title: "Derived")])
+        store.beginRename("s1")
+        XCTAssertTrue(store.isInlineEditing)
+
+        store.reload()                       // a watcher-driven refresh arriving mid-edit
+        await store.waitForLoadForTesting()
+        XCTAssertEqual(store.allSessions.map(\.id), ["s1"], "the refresh was held back")
+        XCTAssertTrue(store.isRenaming("s1"), "the editor is still open")
+
+        store.renameDraft = "New name"
+        store.commitRename()
+        XCTAssertEqual(cache.customName(for: "s1"), "New name", "the rename persisted")
+        await store.waitForLoadForTesting()  // the held-back refresh now runs
+        XCTAssertTrue(store.allSessions.isEmpty, "with no real ~/.claude the deferred rebuild empties the list")
+    }
+
+    /// Editing a project folder counts as inline editing too, so refreshes are held for it as well.
+    @MainActor
+    func testProjectFolderEditingAlsoCountsAsInlineEditing() {
+        let store = makeStore([SessionFactory.make(id: "s1")])
+        XCTAssertFalse(store.isInlineEditing)
+        store.beginEditProjectFolder("s1")
+        XCTAssertTrue(store.isInlineEditing)
+        store.cancelEditProjectFolder()
+        XCTAssertFalse(store.isInlineEditing)
+    }
+
     @MainActor
     func testRenameFlowCommits() {
         let store = makeStore([SessionFactory.make(id: "s1", title: "Derived")])

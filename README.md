@@ -90,7 +90,7 @@ xcodebuild -project Chatbrain.xcodeproj -scheme Chatbrain -configuration Debug \
            -derivedDataPath build test
 ```
 
-**466 tests**, no network access, no writes outside temporary directories.
+**468 tests**, no network access, no writes outside temporary directories.
 
 > The project is ad-hoc signed. macOS may ask once whether you are sure you want to open an app
 > from an unidentified developer; the Keychain will also ask again after each rebuild if you use the
@@ -524,6 +524,12 @@ row activated from the keyboard would otherwise take the app down.
 `⋯ › Rename…` turns the row's title into a text field: Enter saves, Esc cancels, clicking away
 saves, an empty name restores the original. The pencil in the detail header opens the same edit —
 both views share one editing session in `SessionStore`. Renamed rows carry a small `✎`.
+
+While that field (or the project-folder one) is open, the live refresh is **held** and the row's
+Return shortcut is **disabled**. A live session writes to `~/.claude` every second, so without this
+the once-a-second rescan would rebuild the list under the open field — its focus-loss handler would
+commit the half-typed draft — and Return could be swallowed by the row's copy shortcut instead of
+saving. The held refresh runs once, as soon as the edit ends.
 
 The derived title is **not** overwritten. `SessionSummary.title` keeps whatever the index derived and
 `displayTitle` layers your name on top; stashing the old title away would mean carrying hidden state
