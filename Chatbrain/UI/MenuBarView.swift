@@ -79,7 +79,9 @@ struct MenuBarView: View {
                 }
                 .keyboardShortcut(.return, modifiers: .command)
             }
-            .disabled(route != .list || store.selectedSession == nil)
+            // Also disabled while an inline editor is open, so Return commits the rename in the
+            // text field instead of being swallowed by the row's copy/open shortcut.
+            .disabled(route != .list || store.selectedSession == nil || store.isInlineEditing)
             .opacity(0)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)

@@ -282,6 +282,15 @@ final class SessionStore {
     }
 
     func reload() {
+        // A live session writes to ~/.claude continuously, so the watcher fires a rescan about
+        // once a second. Rebuilding the list under an open inline editor tears its text field
+        // down and its focus-loss handler commits the half-finished draft — so the rename appears
+        // to do nothing. Hold refreshes until the edit ends, then run one.
+        guard !isInlineEditing || state != .loaded else {
+            deferredRefreshWhileEditing = true
+            return
+        }
+
         guard loadTask == nil else {
             needsAnotherLoad = true
             return
@@ -732,6 +741,14 @@ final class SessionStore {
     /// The path field's working value while editing.
     var projectDraft = ""
 
+    /// A live-refresh arrived while an inline editor was open and was held back; it runs once the
+    /// edit ends.
+    private var deferredRefreshWhileEditing = false
+
+    /// Is an inline text editor (rename or project folder) open right now? While it is, the list
+    /// must not be rebuilt under it, and Return must reach the field rather than the row shortcuts.
+    var isInlineEditing: Bool { renamingSessionId != nil || editingProjectSessionId != nil }
+
     func beginRename(_ sessionId: String) {
         guard let session = allSessions.first(where: { $0.id == sessionId }) else { return }
         renamingSessionId = sessionId
@@ -743,6 +760,7 @@ final class SessionStore {
     func cancelRename() {
         renamingSessionId = nil
         renameDraft = ""
+        flushDeferredRefresh()
     }
 
     /// Commits the draft. An empty name clears the override and restores the derived title.
@@ -903,6 +921,14 @@ final class SessionStore {
     func cancelEditProjectFolder() {
         editingProjectSessionId = nil
         projectDraft = ""
+        flushDeferredRefresh()
+    }
+
+    /// Runs the refresh that was held back during an edit, if any.
+    private func flushDeferredRefresh() {
+        guard deferredRefreshWhileEditing, !isInlineEditing else { return }
+        deferredRefreshWhileEditing = false
+        reload()
     }
 
     func commitEditProjectFolder() {
